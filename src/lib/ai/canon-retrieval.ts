@@ -38,14 +38,18 @@ export function deriveWorkFromName(cardName: string): string {
 }
 
 /** Resolve an OpenRouter API key + a grounding-capable model from settings. */
-async function getRetrievalConfig(): Promise<{ apiKey: string; model: string } | null> {
+async function getRetrievalConfig(
+    silent = false
+): Promise<{ apiKey: string; model: string } | null> {
     const { apiKeys, backgroundModel } = useSettingsStore.getState();
     // Background canon/web tasks REQUIRE an OpenRouter key (they hit the OpenRouter endpoint and
     // use its web plugin). Do NOT fall back to apiKeys[0]: with only a NanoGPT key, that key would
     // be sent to OpenRouter — a wrong-provider call that also leaks the key.
     const keyConfig = apiKeys.find((k) => k.provider === 'openrouter');
     if (!keyConfig) {
-        console.warn('[Canon] No OpenRouter key — web canon retrieval requires one.');
+        if (!silent) {
+            console.warn('[Canon] No OpenRouter key — web canon retrieval requires one.');
+        }
         return null;
     }
     try {
@@ -77,6 +81,7 @@ async function getRetrievalConfig(): Promise<{ apiKey: string; model: string } |
 export function extractJsonObject(text: string): unknown | null {
     const cleaned = text
         .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/<think>[\s\S]*$/gi, '')
         .replace(/```json\n?/gi, '')
         .replace(/```\n?/g, '');
     const first = cleaned.indexOf('{');
@@ -253,6 +258,9 @@ CRITICAL:
 Respond with ONLY this JSON object:
 { "characters": [ { "name": "Character Name", "appearsInArcs": ["Arc Name", "..."] } ] }`;
 
+export const ROSTER_MAX_TOKENS = 12_000;
+export const ROSTER_TIMEOUT_MS = 180_000;
+
 /**
  * One-shot roster fetch: the list of major characters + the arcs they appear in. Stores each
  * as a lightweight stub dossier (full canon fetched later, on demand). Returns the entries.
@@ -270,12 +278,13 @@ export async function fetchCastRoster(
         console.log('[Canon] Auto-fetch disabled — skipping roster web call.');
         return [];
     }
-    const config = await getRetrievalConfig();
-    if (!config) return [];
+    // Optional OpenRouter fallback config (NanoGPT / backgroundAICall does not require OpenRouter
+    // when webSearch is false).
+    const orConfig = await getRetrievalConfig(true);
 
     const hasExclude = excludeNames.length > 0;
     console.log(
-        `[Canon] Fetching cast roster for ${work} via ${config.model}` +
+        `[Canon] Fetching cast roster for ${work}` +
             (hasExclude ? ` (excluding ${excludeNames.length} already-known)` : '')
     );
 
@@ -286,21 +295,40 @@ export async function fetchCastRoster(
     const result = await backgroundAICall({
         systemPrompt: ROSTER_SYSTEM_PROMPT,
         userPrompt,
-        apiKey: config.apiKey,
-        models: [config.model],
+        apiKey: orConfig?.apiKey,
+        models: orConfig ? [orConfig.model] : undefined,
         temperature: 0.2,
-        // Long works (Naruto: 25+ chars × 10-15 arcs each) easily exceed 2500 tokens. With the
-        // salvage parser this is a soft cap, but bumping it avoids losing entries.
-        maxTokens: 6000,
+        // Reasoning models (e.g. GLM 5.3 Thinking) spend tokens on thinking before emitting
+        // the roster JSON; give them enough budget and time so thinking doesn't truncate output.
+        maxTokens: ROSTER_MAX_TOKENS,
+        timeoutMs: ROSTER_TIMEOUT_MS,
+        thinkTagStrategy: 'strict-remove-blocks',
         // Model knowledge, NOT web search: a generic "list characters of X" web search pulls in
         // fan-fiction/OC characters. The base model knows the canonical cast of popular works.
         disableReasoning: true,
     });
-    if (!result) return [];
+    if (!result) {
+        console.warn(`[Canon] Cast roster fetch failed for "${work}" (no usable model response).`);
+        throw new Error(
+            'Échec de l’appel au modèle (vérifie ta clé API, ton modèle de fond ou réessaie).'
+        );
+    }
+
+    console.log(
+        `[Canon] Cast roster response for ${work} via ${result.usedProvider}/${result.usedModel}`
+    );
 
     const parsed = extractJsonObject(result.content) as { characters?: CanonRosterEntry[] } | null;
-    const list = Array.isArray(parsed?.characters) ? parsed!.characters : [];
+    if (!parsed || !Array.isArray(parsed.characters)) {
+        console.warn(
+            '[Canon] Roster response was not parseable JSON:',
+            result.content.slice(0, 300)
+        );
+        throw new Error('Réponse du modèle illisible (JSON invalide ou tronqué).');
+    }
+    const list = parsed.characters;
     const excludeSet = new Set(excludeNames.map((n) => n.trim().toLowerCase()));
+    const seen = new Set<string>();
     const entries = list
         .filter((c): c is CanonRosterEntry => !!c && typeof c.name === 'string' && !!c.name.trim())
         .map((c) => ({
@@ -309,8 +337,14 @@ export async function fetchCastRoster(
                 ? c.appearsInArcs.filter((s) => typeof s === 'string')
                 : [],
         }))
-        // Safety net: even when told to exclude, models occasionally slip a known name back in.
-        .filter((e) => !excludeSet.has(e.name.toLowerCase()));
+        // Safety net: even when told to exclude, models occasionally slip a known name back in,
+        // or repeat the same name twice in a single response.
+        .filter((e) => {
+            const key = e.name.toLowerCase();
+            if (excludeSet.has(key) || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
 
     for (const entry of entries) {
         const existing = await getCanonDossier(work, entry.name);

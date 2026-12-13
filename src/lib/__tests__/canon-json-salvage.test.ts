@@ -43,4 +43,10 @@ describe('extractJsonObject (roster salvage)', () => {
         const parsed = extractJsonObject(text) as { characters: { name: string }[] };
         expect(parsed.characters).toHaveLength(2);
     });
+
+    it('returns null when truncated inside an unclosed <think> block', () => {
+        const text =
+            '<think>Thinking about { "characters": [ { "name": "Draft" } ] } and never closing...';
+        expect(extractJsonObject(text)).toBeNull();
+    });
 });

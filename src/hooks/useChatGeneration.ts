@@ -19,7 +19,11 @@ import { notifyError, useNotificationStore } from '@/components/ui/api-notificat
 import { decryptApiKey } from '@/lib/crypto';
 import { normalizeCoT, splitStreamedReply } from '@/lib/ai/cot-middleware';
 import { buildConversationPayload, type CanonPayloadOptions } from '@/lib/ai/payload-builder';
-import { buildCanonOptions, nameMatchesText, resolveWork } from '@/lib/ai/canon-context';
+import {
+    buildCanonOptions,
+    nameMatchesText,
+    resolveConversationWork,
+} from '@/lib/ai/canon-context';
 import { fetchCharacterDossier } from '@/lib/ai/canon-retrieval';
 import { resolveActiveLorebookEntries } from '@/lib/ai/rag-service';
 import {
@@ -1069,7 +1073,7 @@ export function useChatGeneration({
                 );
                 if (profile?.ref.readiness === 'ready') return profile;
                 if (profile?.ref.source !== 'canon-dossier') return undefined;
-                const work = resolveWork(character);
+                const work = resolveConversationWork(character, conv);
                 if (!work) return undefined;
                 const dossier = await fetchCharacterDossier(
                     work,

@@ -4,7 +4,7 @@
  * Routing (settings.backgroundProvider):
  * - 'auto' (default): NanoGPT subscription quota when a key exists — much better models
  *   (DeepSeek V4, GLM, …) at no marginal cost — falling back to free OpenRouter models.
- * - 'nanogpt': NanoGPT only when resolving a frozen scene route.
+ * - 'nanogpt': NanoGPT only (strict mode for all non-webSearch background calls and frozen scene routes).
  * - 'openrouter-free': legacy behaviour, free OpenRouter rotation only.
  * Web-search calls (canon retrieval) ALWAYS run on OpenRouter — the `web` plugin is
  * OpenRouter-specific.
@@ -143,36 +143,116 @@ function pickNanogptBackgroundModel(): string | null {
     return nanogptModels[0].modelId;
 }
 
+const NANO_FAILURE_COOLDOWN_MS = 60_000;
 let lastNanoModelRefresh = 0;
+let lastNanoEmptyOrFailedRefresh = 0;
+let lastNanoRefreshKey: string | null = null;
+let inFlightNanoModelRefresh: { apiKey: string; promise: Promise<void> } | null = null;
 
-async function refreshNanogptSubscriptionModels(apiKey: string): Promise<void> {
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) {
+        return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+    }
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+        signal.addEventListener('abort', onAbort, { once: true });
+        promise.then(
+            (value) => {
+                signal.removeEventListener('abort', onAbort);
+                resolve(value);
+            },
+            (err) => {
+                signal.removeEventListener('abort', onAbort);
+                reject(err);
+            }
+        );
+    });
+}
+
+async function refreshNanogptSubscriptionModels(
+    apiKey: string,
+    options: { signal?: AbortSignal; respectFailureCooldown?: boolean } = {}
+): Promise<void> {
+    const { signal, respectFailureCooldown = false } = options;
     const settings = useSettingsStore.getState();
+
+    if (lastNanoRefreshKey !== apiKey) {
+        lastNanoModelRefresh = 0;
+        lastNanoEmptyOrFailedRefresh = 0;
+        lastNanoRefreshKey = apiKey;
+    }
+
     if (settings.nanogptModels.length > 0 && Date.now() - lastNanoModelRefresh < 5 * 60_000) {
         return;
     }
-    const response = await fetch('/api/nanogpt/models', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey }),
-    });
-    if (!response.ok) {
-        if (settings.nanogptModels.length > 0) {
-            lastNanoModelRefresh = Date.now();
-            console.warn(
-                `[BackgroundAI] NanoGPT model refresh failed (${response.status}); using the last verified cached list.`
-            );
-            return;
+
+    if (
+        respectFailureCooldown &&
+        settings.nanogptModels.length === 0 &&
+        lastNanoEmptyOrFailedRefresh > 0 &&
+        Date.now() - lastNanoEmptyOrFailedRefresh < NANO_FAILURE_COOLDOWN_MS
+    ) {
+        return;
+    }
+
+    if (inFlightNanoModelRefresh && inFlightNanoModelRefresh.apiKey === apiKey) {
+        return raceWithAbort(inFlightNanoModelRefresh.promise, signal);
+    }
+
+    const entry: { apiKey: string; promise: Promise<void> } = {
+        apiKey,
+        promise: Promise.resolve(),
+    };
+    entry.promise = (async () => {
+        try {
+            const response = await fetch('/api/nanogpt/models', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ apiKey }),
+                signal,
+            });
+            if (!response.ok) {
+                if (settings.nanogptModels.length > 0) {
+                    lastNanoModelRefresh = Date.now();
+                    console.warn(
+                        `[BackgroundAI] NanoGPT model refresh failed (${response.status}); using the last verified cached list.`
+                    );
+                    return;
+                }
+                lastNanoEmptyOrFailedRefresh = Date.now();
+                throw new Error(
+                    `Impossible de vérifier les modèles inclus dans l’abonnement NanoGPT (${response.status}).`
+                );
+            }
+            const payload = (await response.json()) as { models?: unknown };
+            if (!Array.isArray(payload.models)) {
+                lastNanoEmptyOrFailedRefresh = Date.now();
+                throw new Error(
+                    'La liste des modèles NanoGPT incluse dans l’abonnement est invalide.'
+                );
+            }
+            useSettingsStore.getState().setNanogptModels(payload.models as CustomModel[]);
+            if (payload.models.length > 0) {
+                lastNanoModelRefresh = Date.now();
+                lastNanoEmptyOrFailedRefresh = 0;
+            } else {
+                lastNanoEmptyOrFailedRefresh = Date.now();
+            }
+        } catch (err) {
+            if (!(err instanceof DOMException && err.name === 'AbortError')) {
+                lastNanoEmptyOrFailedRefresh = Date.now();
+            }
+            throw err;
+        } finally {
+            if (inFlightNanoModelRefresh === entry) {
+                inFlightNanoModelRefresh = null;
+            }
         }
-        throw new Error(
-            `Impossible de vérifier les modèles inclus dans l’abonnement NanoGPT (${response.status}).`
-        );
-    }
-    const payload = (await response.json()) as { models?: unknown };
-    if (!Array.isArray(payload.models)) {
-        throw new Error('La liste des modèles NanoGPT incluse dans l’abonnement est invalide.');
-    }
-    useSettingsStore.getState().setNanogptModels(payload.models as CustomModel[]);
-    lastNanoModelRefresh = Date.now();
+    })();
+
+    inFlightNanoModelRefresh = entry;
+    return entry.promise;
 }
 
 interface ChainAttemptParams {
@@ -508,7 +588,18 @@ export async function backgroundAICall(
         // 1. NanoGPT path — never for web search (the `web` plugin is OpenRouter-only).
         if (!webSearch && (routing === 'auto' || routing === 'nanogpt')) {
             const nanoKey = await resolveKey('nanogpt');
-            const nanoModel = nanoKey ? pickNanogptBackgroundModel() : null;
+            let nanoModel = nanoKey ? pickNanogptBackgroundModel() : null;
+            if (nanoKey && !nanoModel) {
+                try {
+                    await refreshNanogptSubscriptionModels(nanoKey, {
+                        signal: effectiveSignal,
+                        respectFailureCooldown: true,
+                    });
+                    nanoModel = pickNanogptBackgroundModel();
+                } catch (err) {
+                    console.warn('[BackgroundAI] Lazy NanoGPT model refresh failed:', err);
+                }
+            }
             if (nanoKey && nanoModel) {
                 const result = await tryModelChain({
                     ...shared,
@@ -524,9 +615,18 @@ export async function backgroundAICall(
                     }
                     return result;
                 }
+                if (routing === 'nanogpt') {
+                    console.warn(
+                        '[BackgroundAI] NanoGPT background path failed in strict nanogpt mode'
+                    );
+                    return null;
+                }
                 console.warn(
                     '[BackgroundAI] NanoGPT background path failed — falling back to OpenRouter'
                 );
+            } else if (routing === 'nanogpt') {
+                console.warn('[BackgroundAI] NanoGPT unavailable in strict nanogpt mode');
+                return null;
             }
         }
 

@@ -20,7 +20,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { useChatStore } from '@/stores/chat-store';
 import { backgroundAICall } from '@/lib/ai/background-ai';
 import { getCanonDossiersByWork } from '@/lib/db';
-import { resolveWork, getActiveCanonNames } from '@/lib/ai/canon-context';
+import { resolveConversationWork, getActiveCanonNames } from '@/lib/ai/canon-context';
 import { onStageNames } from '@/lib/ai/relationship-context';
 import {
     applyDeltas,
@@ -165,7 +165,7 @@ export async function analyzeAndUpdateRelationships(
     }
 
     // Canon dossiers only enrich the analysis (personality cues) — the analyst runs without them.
-    const work = resolveWork(card);
+    const work = resolveConversationWork(card, conv);
     const dossiers = work ? await getCanonDossiersByWork(work) : [];
 
     // Who is on stage. Ground truth (the speaker the app attributed, the Troupe roster, the

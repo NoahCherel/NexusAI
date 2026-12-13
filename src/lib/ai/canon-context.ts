@@ -18,6 +18,13 @@ export function resolveWork(card: CharacterCard): string {
     return (card.work?.trim() || deriveWorkFromName(card.name)).trim();
 }
 
+export function resolveConversationWork(
+    card: CharacterCard,
+    conversation?: Pick<Conversation, 'arc'>
+): string {
+    return (conversation?.arc?.work?.trim() || resolveWork(card)).trim();
+}
+
 /**
  * Build the set of distinctive match tokens for a roster name. Word-boundary matching only,
  * and short/ambiguous tokens are dropped so e.g. the Raikage named "A" doesn't match every
@@ -218,7 +225,7 @@ export async function buildCanonOptions(
     // Master switch: when off, nothing canon-related reaches the prompt.
     if (!useSettingsStore.getState().useCanonCodex) return nonCanonFallback();
 
-    const work = resolveWork(card);
+    const work = resolveConversationWork(card, conversation);
     if (!work) return nonCanonFallback();
 
     const all = await getCanonDossiersByWork(work);

@@ -16,7 +16,7 @@ import type { CharacterCard } from '@/types/character';
 import type { Message } from '@/types/chat';
 import { useChatStore } from '@/stores/chat-store';
 import { useSettingsStore } from '@/stores/settings-store';
-import { resolveWork, nameMatchesText } from '@/lib/ai/canon-context';
+import { resolveConversationWork, nameMatchesText } from '@/lib/ai/canon-context';
 import { fetchCharacterDossier } from '@/lib/ai/canon-retrieval';
 import { detectStall, buildMomentumNudge } from '@/lib/ai/momentum';
 import { analyzeAndUpdateRelationships } from '@/lib/ai/relationship-analyst';
@@ -95,7 +95,7 @@ export function runPostBeatAnalyses(params: PostBeatParams): void {
         // Arc Compass: enabled by default. Treat undefined as ON; only an explicit
         // `enabled: false` from the user turns it off.
         if (conv && conv.arc?.enabled !== false) {
-            const work = resolveWork(character);
+            const work = resolveConversationWork(character, conv);
             let cap = conv.arc?.currentPosition || 'Start';
             const tl = finalContent.match(
                 /\[([^\]\n]*(?:season|episode|s\d|e\d|arc|chapter|timeline)[^\]\n]*)\]\s*$/i

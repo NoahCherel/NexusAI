@@ -11,7 +11,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { useCharacterStore } from '@/stores/character-store';
 import { backgroundAICall } from '@/lib/ai/background-ai';
 import { fetchCharacterDossier, fetchCastRoster } from '@/lib/ai/canon-retrieval';
-import { resolveWork } from '@/lib/ai/canon-context';
+import { resolveWork, resolveConversationWork } from '@/lib/ai/canon-context';
 import { getCanonDossiersByWork, getArcOutline } from '@/lib/db';
 import type { CharacterCard } from '@/types/character';
 import type { Conversation } from '@/types/chat';
@@ -28,37 +28,47 @@ function isAutoFetchAllowed(): boolean {
  * Adds every roster name to the card's `canonCast`. Returns the number of NEW characters added.
  *
  * Pass `mode: 'more'` to ask for ADDITIONAL canonical characters beyond what's already known
- * (uses both the card's `canonCast` and any dossiers already in the DB as the exclusion set,
+ * (uses the dossiers already in the DB for the resolved work as the exclusion set,
  * so subsequent clicks keep surfacing new names instead of repeating the top 15).
  */
 export async function populateCanonRoster(
     card: CharacterCard,
-    mode: 'initial' | 'more' = 'initial'
+    mode: 'initial' | 'more' = 'initial',
+    workOverride?: string
 ): Promise<number> {
-    const work = resolveWork(card);
+    const work = workOverride?.trim() || resolveWork(card);
     if (!work) return 0;
 
-    let excludeNames: string[] = [];
-    if (mode === 'more') {
-        // Source of truth = the DB dossiers, NOT `card.canonCast`. The card's list can lag
-        // behind deletions (a stub may have been removed via the cast tab without being purged
-        // from the card's roster), and including a deleted name in the exclusion list both
-        // wastes prompt tokens and prevents the model from re-suggesting it on demand.
-        excludeNames = (await getCanonDossiersByWork(work)).map((d) => d.character);
-    }
+    // Source of truth = the DB dossiers, NOT `card.canonCast`. The card's list can lag
+    // behind deletions (a stub may have been removed via the cast tab without being purged
+    // from the card's roster), and including a deleted name in the exclusion list both
+    // wastes prompt tokens and prevents the model from re-suggesting it on demand.
+    const existingDossiers = await getCanonDossiersByWork(work);
+    const excludeNames = mode === 'more' ? existingDossiers.map((d) => d.character) : [];
+    const existingDossierNames = new Set(
+        existingDossiers.map((d) => d.character.trim().toLowerCase())
+    );
 
     const entries = await fetchCastRoster(work, excludeNames);
     if (entries.length === 0) return 0;
 
     const existing = card.canonCast || [];
-    const lower = new Set(existing.map((n) => n.toLowerCase()));
+    const lower = new Set(existing.map((n) => n.trim().toLowerCase()));
     const merged = [...existing];
     let added = 0;
     for (const e of entries) {
-        if (!lower.has(e.name.toLowerCase())) {
+        const key = e.name.toLowerCase();
+        const isNewToCast = !lower.has(key);
+        const isNewToDb = !existingDossierNames.has(key);
+        if (isNewToCast) {
             merged.push(e.name);
-            lower.add(e.name.toLowerCase());
+            lower.add(key);
+        }
+        if (isNewToCast || isNewToDb) {
             added++;
+        }
+        if (isNewToDb) {
+            existingDossierNames.add(key);
         }
     }
     const updates: Partial<CharacterCard> = { canonCast: merged };
@@ -76,7 +86,7 @@ export async function createCanonCharacter(
     conversation: Conversation | undefined,
     name: string
 ): Promise<CanonDossier | null> {
-    const work = resolveWork(card);
+    const work = resolveConversationWork(card, conversation);
     if (!work || !name.trim()) return null;
     const cap = conversation?.arc?.currentPosition?.trim() || 'Start';
 
@@ -105,7 +115,7 @@ export async function proposeScenes(
         return [];
     }
 
-    const work = resolveWork(card);
+    const work = resolveConversationWork(card, conversation);
     const outline = (await getArcOutline(work))?.outline || '';
     const cast = (card.canonCast || []).join(', ');
     const nextBeat = conversation?.arc?.nextBeat || '';

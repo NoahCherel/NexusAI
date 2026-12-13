@@ -34,10 +34,10 @@ import {
 import { useSettingsStore } from '@/stores/settings-store';
 import { fetchCharacterDossier, fetchArcOutline } from '@/lib/ai/canon-retrieval';
 import { populateCanonRoster, createCanonCharacter, proposeScenes } from '@/lib/ai/director';
-import { resolveWork } from '@/lib/ai/canon-context';
+import { resolveConversationWork } from '@/lib/ai/canon-context';
 import { RelationshipPanel } from '@/components/chat/RelationshipPanel';
 import type { CanonDossier } from '@/types/canon';
-import type { ArcCompass } from '@/types/chat';
+import type { ArcCompass, Conversation } from '@/types/chat';
 
 type ViewMode = 'arc' | 'cast' | 'relations' | 'director';
 
@@ -62,7 +62,7 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
         return () => window.removeEventListener('resize', check);
     }, []);
 
-    const work = conversation?.arc?.work?.trim() || (character ? resolveWork(character) : '') || '';
+    const work = character ? resolveConversationWork(character, conversation) : '';
     const cap = conversation?.arc?.currentPosition?.trim() || 'Start';
 
     const reload = useCallback(async () => {
@@ -302,6 +302,8 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
                         <DirectorPane
                             work={work}
                             arc={conversation?.arc}
+                            conversation={conversation}
+                            dossiersCount={dossiers.length}
                             character={character}
                             onPopulated={reload}
                             onApplyNextBeat={(beat) => {
@@ -485,7 +487,7 @@ function ArcPane({
     useEffect(() => setOutlineDraft(arcOutlineText), [arcOutlineText]);
 
     const handleFetch = async () => {
-        const w = arc?.work?.trim() || (character ? resolveWork(character) : '');
+        const w = character ? resolveConversationWork(character, { arc }) : arc?.work?.trim() || '';
         if (!w) {
             setStatus('Renseigne d’abord l’œuvre.');
             return;
@@ -504,7 +506,7 @@ function ArcPane({
     };
 
     const handleSaveOutline = async () => {
-        const w = arc?.work?.trim() || (character ? resolveWork(character) : '');
+        const w = character ? resolveConversationWork(character, { arc }) : arc?.work?.trim() || '';
         if (!w) {
             setStatus('Renseigne d’abord l’œuvre.');
             return;
@@ -544,7 +546,11 @@ function ArcPane({
 
             <FormField label="Œuvre">
                 <Input
-                    placeholder={character ? resolveWork(character) || 'ex. Naruto' : 'ex. Naruto'}
+                    placeholder={
+                        character
+                            ? resolveConversationWork(character, { arc }) || 'ex. Naruto'
+                            : 'ex. Naruto'
+                    }
                     value={arc?.work || ''}
                     onChange={(e) => onUpdateArc({ work: e.target.value })}
                 />
@@ -870,6 +876,8 @@ function EmptyCastPane({ work }: { work: string }) {
 function DirectorPane({
     work,
     arc,
+    conversation,
+    dossiersCount,
     character,
     onPopulated,
     onApplyNextBeat,
@@ -877,6 +885,8 @@ function DirectorPane({
 }: {
     work: string;
     arc: ArcCompass | undefined;
+    conversation: Conversation | undefined;
+    dossiersCount: number;
     character: NonNullable<
         ReturnType<typeof useCharacterStore.getState>['getActiveCharacter'] extends () => infer T
             ? T
@@ -906,7 +916,7 @@ function DirectorPane({
                 : 'Récupération du casting (connaissances du modèle)…'
         );
         try {
-            const n = await populateCanonRoster(character, mode);
+            const n = await populateCanonRoster(character, mode, work);
             setPopStatus(
                 n > 0
                     ? `${n} nouveau${n > 1 ? 'x' : ''} personnage${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} ✓`
@@ -915,8 +925,10 @@ function DirectorPane({
                       : 'Aucun personnage trouvé.'
             );
             await onPopulated();
-        } catch {
-            setPopStatus('Échec de la récupération.');
+        } catch (err) {
+            setPopStatus(
+                err instanceof Error && err.message ? err.message : 'Échec de la récupération.'
+            );
         } finally {
             setPopulating(false);
         }
@@ -939,7 +951,7 @@ function DirectorPane({
         setProposing(true);
         setScenes([]);
         try {
-            setScenes(await proposeScenes(character, undefined));
+            setScenes(await proposeScenes(character, conversation));
         } finally {
             setProposing(false);
         }
@@ -987,7 +999,7 @@ function DirectorPane({
                         disabled={
                             populating ||
                             !work ||
-                            (character.canonCast?.length || 0) === 0 ||
+                            (dossiersCount === 0 && (character.canonCast?.length || 0) === 0) ||
                             !useCanonAutoFetch
                         }
                         variant="outline"

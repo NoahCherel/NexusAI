@@ -14,14 +14,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { USER_REL_KEY } from '@/types/chat';
 import type { CharacterCard } from '@/types/character';
 import type { Conversation } from '@/types/chat';
-import { resolveWork } from '@/lib/ai/canon-context';
+import { resolveConversationWork } from '@/lib/ai/canon-context';
 import { getCanonDossiersByWork } from '@/lib/db';
 
 export function useKnownCastNames(
     character: CharacterCard | null | undefined,
     conversation: Conversation | undefined
 ): string[] {
-    const work = character ? resolveWork(character) : '';
+    const work = character ? resolveConversationWork(character, conversation) : '';
     // Tagged with the work it was loaded for, so switching cards discards the stale list
     // without needing a reset setState in the effect body.
     const [loaded, setLoaded] = useState<{ work: string; names: string[] }>({
