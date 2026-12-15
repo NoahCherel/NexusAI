@@ -14,6 +14,11 @@ const nextConfig: NextConfig = {
         root: projectRoot,
     },
     outputFileTracingRoot: projectRoot,
+    // Keep AGENTS.md hand-written: without these, `next dev` appends its own generic block.
+    agentRules: false,
+    experimental: {
+        agentUpgrade: false,
+    },
 };
 
 export default nextConfig;
