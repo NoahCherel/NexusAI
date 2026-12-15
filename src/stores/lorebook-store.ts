@@ -40,7 +40,17 @@ export const useLorebookStore = create<LorebookState>()((set, get) => ({
             activeCharacterId: characterId || null,
         }),
 
-    updateLorebook: (lorebook) => set({ activeLorebook: lorebook }),
+    updateLorebook: (lorebook) => {
+        const state = get();
+        set({ activeLorebook: lorebook });
+        if (state.activeCharacterId) {
+            import('@/stores/character-store').then(({ useCharacterStore }) => {
+                useCharacterStore.getState().updateCharacter(state.activeCharacterId!, {
+                    character_book: lorebook,
+                });
+            });
+        }
+    },
 
     addEntry: (entry) => {
         const state = get();

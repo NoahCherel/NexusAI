@@ -12,6 +12,7 @@ import {
     EyeOff,
     AlertTriangle,
     ArrowRight,
+    BookPlus,
 } from 'lucide-react';
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, memo, useMemo } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -111,6 +112,8 @@ interface ChatBubbleProps {
     onContinue?: (id: string) => void;
     onBranch?: (id: string) => void;
     onDelete?: (id: string) => void;
+    /** Extract world lorebook entries from this single message into conversation.worldEntries. */
+    onAddToLorebook?: (id: string) => void;
     /** Retry a failed generation (replaces this errored message). */
     onRetry?: (id: string) => void;
 
@@ -139,6 +142,7 @@ export const ChatBubble = memo(function ChatBubble({
     onRegenerate,
     onContinue,
     onDelete,
+    onAddToLorebook,
     onRetry,
     currentBranchIndex = 0,
     totalBranches = 0,
@@ -502,6 +506,11 @@ export const ChatBubble = memo(function ChatBubble({
                                             </DropdownMenuItem>
                                         </>
                                     )}
+                                    {onAddToLorebook && (
+                                        <DropdownMenuItem onClick={() => onAddToLorebook(id)}>
+                                            Ajouter au lorebook
+                                        </DropdownMenuItem>
+                                    )}
                                     <DropdownMenuItem onClick={() => setIsDeleteDialogOpen(true)}>
                                         Supprimer
                                     </DropdownMenuItem>
@@ -565,6 +574,26 @@ export const ChatBubble = memo(function ChatBubble({
                                     </motion.div>
                                 </ActionTooltip>
                             </>
+                        )}
+
+                        {onAddToLorebook && (
+                            <ActionTooltip label="Ajouter au lorebook">
+                                <motion.div
+                                    variants={buttonVariants}
+                                    initial="rest"
+                                    whileHover="hover"
+                                    whileTap="tap"
+                                >
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7 pointer-coarse:h-10 pointer-coarse:w-10 text-muted-foreground hover:text-foreground"
+                                        onClick={() => onAddToLorebook(id)}
+                                    >
+                                        <BookPlus className="h-3.5 w-3.5" />
+                                    </Button>
+                                </motion.div>
+                            </ActionTooltip>
                         )}
 
                         <ActionTooltip label="Supprimer">

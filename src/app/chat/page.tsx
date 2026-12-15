@@ -44,7 +44,9 @@ import {
     APINotificationToast,
     notifyError,
     notifyWriteError,
+    useNotificationStore,
 } from '@/components/ui/api-notification';
+import { applyWorldUpserts, extractStoryDevelopments } from '@/lib/lorebook-extractor';
 import { buildContextPreview } from '@/lib/ai/rag-service';
 import { buildRetrievalStack } from '@/lib/ai/conversation-context';
 import { cacheHitRatio } from '@/lib/ai/usage-sentinel';
@@ -554,6 +556,90 @@ export default function ChatPage() {
         [updateMessage]
     );
 
+    const handleAddToLorebook = useCallback(
+        async (messageId: string) => {
+            if (!activeConversationId || !character) return;
+            const target = messages.find((m) => m.id === messageId);
+            if (!target?.content?.trim()) return;
+
+            const { addNotification, updateNotification } = useNotificationStore.getState();
+            const toastId = addNotification('Extraction vers le lorebook…', 'world');
+            try {
+                const conv = useChatStore
+                    .getState()
+                    .conversations.find((c) => c.id === activeConversationId);
+                const roster = Array.from(
+                    new Set(
+                        [
+                            character.name,
+                            ...(character.canonCast ?? []),
+                            ...(conv?.sceneRoster ?? []),
+                        ].filter(Boolean)
+                    )
+                );
+                const userName =
+                    personas.find((p) => p.id === activePersonaId)?.name || 'the player';
+                const cardKnown = (activeLorebook?.entries ?? [])
+                    .map((e) => e.keys[0]?.trim())
+                    .filter((k): k is string => Boolean(k));
+                const existing = conv?.worldEntries ?? [];
+
+                const devs = await extractStoryDevelopments(target.content, {
+                    roster,
+                    userName,
+                    existing,
+                    cardKnown,
+                });
+
+                if (devs.world.length === 0) {
+                    updateNotification(
+                        toastId,
+                        'success',
+                        'Aucune nouvelle entrée monde détectée dans ce message.'
+                    );
+                    return;
+                }
+
+                const latestConv = useChatStore
+                    .getState()
+                    .conversations.find((c) => c.id === activeConversationId);
+                const before = latestConv?.worldEntries ?? [];
+                const after = applyWorldUpserts(before, devs.world, [...roster, userName]);
+
+                // Count added or modified entries.
+                let changed = Math.max(0, after.length - before.length);
+                for (let i = 0; i < before.length; i++) {
+                    if (
+                        after[i] &&
+                        (after[i].content !== before[i].content ||
+                            after[i].keys.length !== before[i].keys.length)
+                    ) {
+                        changed++;
+                    }
+                }
+
+                if (changed > 0) {
+                    useChatStore.getState().setWorldEntries(activeConversationId, after);
+                    updateNotification(
+                        toastId,
+                        'success',
+                        `${changed} entrée(s) ajoutée(s) ou mise(s) à jour`
+                    );
+                } else {
+                    updateNotification(
+                        toastId,
+                        'success',
+                        'Aucune entrée ajoutée ou modifiée (entrées manuelles ou personnages ignorés).'
+                    );
+                }
+            } catch (error) {
+                console.error('Manual lorebook extraction failed:', error);
+                updateNotification(toastId, 'error', 'Échec de l’extraction vers le lorebook.');
+            }
+        },
+        [activeConversationId, activeLorebook, activePersonaId, character, messages, personas]
+    );
+
     const handleDeleteMessage = useCallback(
         (id: string) => {
             deleteMessage(id);
@@ -756,6 +842,7 @@ export default function ChatPage() {
                                                         onContinue={onBubbleContinue}
                                                         onBranch={handleBranch}
                                                         onDelete={handleDeleteMessage}
+                                                        onAddToLorebook={handleAddToLorebook}
                                                         onRetry={onBubbleRetry}
                                                         currentBranchIndex={
                                                             siblingsInfo.currentIndex
