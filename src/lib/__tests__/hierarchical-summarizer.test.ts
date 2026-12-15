@@ -10,6 +10,9 @@ import {
     getL0SummariesForL1,
     getL1SummariesForL2,
     parseSummarizationResponse,
+    buildL0Prompt,
+    buildL1Prompt,
+    buildL2Prompt,
     isSummaryOnBranch,
     planNextFragment,
     requestSummary,
@@ -393,5 +396,80 @@ describe('requestSummary', () => {
         expect(mockedBgCall).toHaveBeenLastCalledWith(
             expect.objectContaining({ systemPrompt: SUMMARIZATION_PROMPT_L2 })
         );
+    });
+});
+
+describe('B2 prompts and openThreads', () => {
+    it('buildL0Prompt includes the previous fragment block', () => {
+        const msgs = mockMessages(2);
+        const withoutPrev = buildL0Prompt(msgs, 'Yuki', 'Noah');
+        expect(withoutPrev).not.toContain('--- Previous fragment (context only) ---');
+
+        const withPrev = buildL0Prompt(
+            msgs,
+            'Yuki',
+            'Noah',
+            'Yuki and Noah reached the northern gate.'
+        );
+        expect(withPrev).toContain('--- Previous fragment (context only) ---');
+        expect(withPrev).toContain('Yuki and Noah reached the northern gate.');
+        expect(withPrev.indexOf('--- Previous fragment (context only) ---')).toBeLessThan(
+            withPrev.indexOf('--- Messages ---')
+        );
+    });
+
+    it('L0 prompt no longer asks to avoid unseen summaries', () => {
+        expect(SUMMARIZATION_PROMPT_L0).not.toContain('already covered in previous summaries');
+        expect(SUMMARIZATION_PROMPT_L0).not.toContain('Max 3-4 sentences');
+        expect(SUMMARIZATION_PROMPT_L0).toContain('5 to 8 sentences');
+        expect(SUMMARIZATION_PROMPT_L0).toContain('PREVIOUS FRAGMENT');
+    });
+
+    it('parse keeps openThreads, drops non-strings, caps 5', () => {
+        const raw = JSON.stringify({
+            summary: 'They swore an oath at the bridge.',
+            keyFacts: ['Oath sworn'],
+            openThreads: [
+                'Promise to return the blade',
+                42,
+                null,
+                '   ',
+                'Debt to the merchant',
+                'Injured shoulder',
+                { nested: true },
+                'Secret map hidden in the boot',
+                'Who sent the assassin?',
+                'Sixth thread must be dropped',
+            ],
+        });
+        const parsed = parseSummarizationResponse(raw);
+        expect(parsed).not.toBeNull();
+        expect(parsed!.openThreads).toEqual([
+            'Promise to return the blade',
+            'Debt to the merchant',
+            'Injured shoulder',
+            'Secret map hidden in the boot',
+            'Who sent the assassin?',
+        ]);
+    });
+
+    it('L1 prompt labels ranges 1-based', () => {
+        const l0s = [
+            mockSummary({ level: 0, messageRange: [0, 10], content: 'First.' }),
+            mockSummary({ level: 0, messageRange: [10, 20], content: 'Second.' }),
+        ];
+        const l1Prompt = buildL1Prompt(l0s);
+        expect(l1Prompt).toContain('messages 1-10');
+        expect(l1Prompt).toContain('messages 11-20');
+        expect(l1Prompt).not.toContain('messages 0-10');
+
+        const l1s = [
+            mockSummary({ level: 1, messageRange: [0, 50], content: 'Sec 1.' }),
+            mockSummary({ level: 1, messageRange: [50, 100], content: 'Sec 2.' }),
+        ];
+        const l2Prompt = buildL2Prompt(l1s);
+        expect(l2Prompt).toContain('messages 1-50');
+        expect(l2Prompt).toContain('messages 51-100');
+        expect(l2Prompt).not.toContain('messages 0-50');
     });
 });

@@ -348,6 +348,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                 ...summary,
                 content: res.summary,
                 keyFacts: res.keyFacts,
+                openThreads: res.openThreads.length > 0 ? res.openThreads : undefined,
                 isManuallyEdited: false,
                 editedAt: undefined,
             };

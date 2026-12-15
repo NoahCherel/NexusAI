@@ -137,4 +137,40 @@ describe('buildChronicleReplacement', () => {
 
         await expect(build).rejects.toMatchObject({ name: 'AbortError' });
     });
+
+    it('passes the previous L0 fragment for continuity and preserves openThreads on L1/L2', async () => {
+        const prompts: { level: number; userPrompt: string }[] = [];
+        let l0Index = 0;
+        const result = await buildChronicleReplacement({
+            ...base,
+            messages: messages(10),
+            plan: { chunkSize: 2, totalChunks: 5 },
+            summarize: async (level, userPrompt) => {
+                prompts.push({ level, userPrompt });
+                if (level === 0) {
+                    l0Index++;
+                    return {
+                        status: 'ok',
+                        summary: `Fragment number ${l0Index}`,
+                        keyFacts: [],
+                        openThreads: [],
+                    };
+                }
+                return {
+                    status: 'ok',
+                    summary: 'Section summary',
+                    keyFacts: ['key'],
+                    openThreads: ['Unresolved oath'],
+                };
+            },
+        });
+
+        const l0Prompts = prompts.filter((p) => p.level === 0);
+        expect(l0Prompts[0].userPrompt).not.toContain('--- Previous fragment (context only) ---');
+        expect(l0Prompts[1].userPrompt).toContain('--- Previous fragment (context only) ---');
+        expect(l0Prompts[1].userPrompt).toContain('Fragment number 1');
+
+        const l1 = result.summaries.find((s) => s.level === 1);
+        expect(l1?.openThreads).toEqual(['Unresolved oath']);
+    });
 });

@@ -91,7 +91,8 @@ function newSummary(
     keyFacts: string[],
     messageRange: [number, number],
     childIds: string[],
-    anchorMessageId?: string
+    anchorMessageId?: string,
+    openThreads?: string[]
 ): MemorySummary {
     return {
         id: crypto.randomUUID(),
@@ -103,6 +104,7 @@ function newSummary(
         childIds,
         createdAt: Date.now(),
         ...(anchorMessageId !== undefined ? { anchorMessageId } : {}),
+        ...(openThreads && openThreads.length > 0 ? { openThreads } : {}),
     };
 }
 
@@ -131,6 +133,7 @@ export async function buildChronicleReplacement(
     let failedChunks = 0;
 
     // ---- L0: fragments ----
+    let previousFragmentContent: string | undefined;
     for (let i = 0; i < plan.totalChunks; i++) {
         assertNotAborted(signal);
         const startIdx = i * plan.chunkSize;
@@ -139,13 +142,18 @@ export async function buildChronicleReplacement(
 
         onProgress?.(`Résumé du fragment ${i + 1}/${plan.totalChunks}…`);
 
-        const res = await summarize(0, buildL0Prompt(chunk, characterName, userName));
+        const res = await summarize(
+            0,
+            buildL0Prompt(chunk, characterName, userName, previousFragmentContent)
+        );
         if (res.status !== 'ok') {
             failedChunks++;
+            previousFragmentContent = undefined;
             console.warn(`[ChronicleRebuild] Chunk ${i + 1}: ${res.status}`);
             continue;
         }
 
+        previousFragmentContent = res.summary;
         const range: [number, number] = [startIdx, startIdx + chunk.length];
         built.push(
             newSummary(
@@ -191,7 +199,8 @@ export async function buildChronicleReplacement(
                         Math.max(...children.map((s) => s.messageRange[1])),
                     ],
                     children.map((s) => s.id),
-                    lastChild?.anchorMessageId
+                    lastChild?.anchorMessageId,
+                    res.openThreads
                 )
             );
         }

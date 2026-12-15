@@ -147,7 +147,7 @@ export function useBackgroundPipeline({
                     const planned = planNextFragment(messages, current, adaptiveChunkSize);
                     if (!planned) break;
 
-                    const { chunk, startIdx } = planned;
+                    const { chunk, startIdx, previousFragment } = planned;
                     const endIdx = startIdx + chunk.length;
 
                     console.log(
@@ -156,7 +156,7 @@ export function useBackgroundPipeline({
 
                     const res = await requestSummary(
                         0,
-                        buildL0Prompt(chunk, character.name, userName),
+                        buildL0Prompt(chunk, character.name, userName, previousFragment?.content),
                         { backgroundModel }
                     );
                     if (res.status === 'unavailable') break; // model unavailable — stop rather than hammer it
@@ -200,7 +200,8 @@ export function useBackgroundPipeline({
                                 res.keyFacts,
                                 range,
                                 l0s.map((s) => s.id),
-                                lastChild?.anchorMessageId
+                                lastChild?.anchorMessageId,
+                                res.openThreads
                             );
                             console.log('[RAG] L1 summary created');
                         }
@@ -239,7 +240,8 @@ export function useBackgroundPipeline({
                                 res.keyFacts,
                                 range,
                                 l1s.map((s) => s.id),
-                                lastChild?.anchorMessageId
+                                lastChild?.anchorMessageId,
+                                res.openThreads
                             );
                             console.log('[RAG] L2 arc summary created');
                         }

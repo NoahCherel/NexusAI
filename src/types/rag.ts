@@ -24,6 +24,11 @@ export interface MemorySummary {
     content: string;
     /** Atomic statements pulled out of the summary. Shown in the panel, never injected. */
     keyFacts: string[];
+    /**
+     * Unresolved promises, threats, debts, injuries, secrets or questions still open at the
+     * end of this L1/L2 stretch (capped at 5). Rendered at the bottom of the Chronicle.
+     */
+    openThreads?: string[];
     /** Child summary IDs (L1 → its L0s, L2 → its L1s). No upward link. */
     childIds: string[];
     createdAt: number;

@@ -41,8 +41,8 @@ RULES:
 - Write EXCLUSIVELY in past tense, third person (e.g. "Character walked..." NOT "Character walks...")
 - Capture: WHO did WHAT, WHERE, key decisions, important dialogue
 - Include specific names, items, locations
-- Max 3-4 sentences
-- Do NOT repeat information already covered in previous summaries
+- 5 to 8 sentences (about 100-150 words)
+- A PREVIOUS FRAGMENT may be given for continuity only: use it to know who is who; never summarize it again.
 - Do NOT include things that are no longer relevant (e.g. completed side conversations, resolved misunderstandings)
 - Focus on ACTIONS and CONSEQUENCES, not descriptions of scenery or internal thoughts unless plot-critical
 - Also extract 3-5 KEY FACTS as a separate list (atomic, searchable statements, also in past tense)
@@ -78,11 +78,13 @@ RULES:
 - Skip scenery and internal monologue unless they changed the plot.
 - End with one line: the state at the close of this section — where everyone is, and what is pending.
 - Also extract 3 to 5 key facts: atomic, self-contained statements, same language, past tense.
+- Also extract "openThreads": unresolved promises, threats, debts, injuries, secrets, questions at the END of this stretch, max 5 (same language).
 - Output JSON:
 
 {
   "summary": "section summary, 150-250 words...",
-  "keyFacts": ["fact 1", "fact 2", "fact 3"]
+  "keyFacts": ["fact 1", "fact 2", "fact 3"],
+  "openThreads": ["unresolved thread 1", "unresolved thread 2"]
 }`;
 
 export const SUMMARIZATION_PROMPT_L2 = `You are the chronicler of an ongoing roleplay. Write the ARC summary: the high-level account of a long stretch of the story, built from its section summaries.
@@ -103,11 +105,13 @@ RULES:
 - Eliminate redundancy: each piece of information appears once. Drop what was superseded, keep what still shapes the present.
 - End with one line: the state at the close of this arc.
 - Also extract 2 to 4 defining facts of the whole arc, same language, past tense.
+- Also extract "openThreads": unresolved promises, threats, debts, injuries, secrets, questions at the END of this stretch, max 5 (same language).
 - Output JSON:
 
 {
   "summary": "arc summary, 250-350 words...",
-  "keyFacts": ["defining fact 1", "defining fact 2"]
+  "keyFacts": ["defining fact 1", "defining fact 2"],
+  "openThreads": ["unresolved thread 1", "unresolved thread 2"]
 }`;
 
 /**
@@ -265,7 +269,7 @@ export function getL1SummariesForL2(existingSummaries: MemorySummary[]): MemoryS
  */
 export function parseSummarizationResponse(
     text: string
-): { summary: string; keyFacts: string[] } | null {
+): { summary: string; keyFacts: string[]; openThreads: string[] } | null {
     // Strip both closed and unclosed (truncated) <think> blocks first so reasoning never
     // interferes with JSON extraction or leaks into the fallback summary.
     const cleanText = text
@@ -281,17 +285,25 @@ export function parseSummarizationResponse(
             const parsed = JSON.parse(jsonMatch[0]);
             const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : '';
             if (!summary) return null;
+            const openThreads = Array.isArray(parsed.openThreads)
+                ? parsed.openThreads
+                      .filter((t: unknown): t is string => typeof t === 'string')
+                      .map((t: string) => t.trim())
+                      .filter(Boolean)
+                      .slice(0, 5)
+                : [];
             return {
                 summary,
                 keyFacts: Array.isArray(parsed.keyFacts) ? parsed.keyFacts : [],
+                openThreads,
             };
         }
 
         // Fallback: treat cleaned text as summary
-        return { summary: cleanText, keyFacts: [] };
+        return { summary: cleanText, keyFacts: [], openThreads: [] };
     } catch {
         // If JSON parse fails, use the cleaned text
-        return { summary: cleanText, keyFacts: [] };
+        return { summary: cleanText, keyFacts: [], openThreads: [] };
     }
 }
 
@@ -335,7 +347,7 @@ export async function requestSummary(
         status: 'ok',
         summary: parsed.summary,
         keyFacts: parsed.keyFacts,
-        openThreads: [],
+        openThreads: parsed.openThreads,
     };
 }
 
@@ -345,7 +357,8 @@ export async function requestSummary(
 export function buildL0Prompt(
     messages: Message[],
     characterName: string,
-    userName: string
+    userName: string,
+    previousFragment?: string
 ): string {
     // Speaker-aware labels: Troupe turns carry their own character's name and user
     // messages carry the persona used AT SEND TIME — never relabel everything with the
@@ -357,7 +370,11 @@ export function buildL0Prompt(
         )
         .join('\n\n');
 
-    return `Character: ${characterName}\nPlayer: ${userName}\n\n--- Messages ---\n${formatted}\n\n--- End Messages ---\n\nSummarize this chunk:`;
+    const prevBlock = previousFragment?.trim()
+        ? `\n\n--- Previous fragment (context only) ---\n${previousFragment.trim()}\n--- End Previous fragment ---`
+        : '';
+
+    return `Character: ${characterName}\nPlayer: ${userName}${prevBlock}\n\n--- Messages ---\n${formatted}\n\n--- End Messages ---\n\nSummarize this chunk:`;
 }
 
 /**
@@ -365,10 +382,7 @@ export function buildL0Prompt(
  */
 export function buildL1Prompt(l0Summaries: MemorySummary[]): string {
     const formatted = l0Summaries
-        .map(
-            (s, i) =>
-                `Chapter ${i + 1} (messages ${s.messageRange[0]}-${s.messageRange[1]}):\n${s.content}`
-        )
+        .map((s, i) => `Chapter ${i + 1} (${rangeLabel(s.messageRange)}):\n${s.content}`)
         .join('\n\n');
 
     return `--- Chapter Summaries ---\n${formatted}\n\n--- End ---\n\nCombine into a section summary:`;
@@ -379,10 +393,7 @@ export function buildL1Prompt(l0Summaries: MemorySummary[]): string {
  */
 export function buildL2Prompt(l1Summaries: MemorySummary[]): string {
     const formatted = l1Summaries
-        .map(
-            (s, i) =>
-                `Section ${i + 1} (messages ${s.messageRange[0]}-${s.messageRange[1]}):\n${s.content}`
-        )
+        .map((s, i) => `Section ${i + 1} (${rangeLabel(s.messageRange)}):\n${s.content}`)
         .join('\n\n');
 
     return `--- Section Summaries ---\n${formatted}\n\n--- End ---\n\nCombine into an arc summary:`;
@@ -409,7 +420,9 @@ export async function createSummary(
     messageRange: [number, number],
     childIds: string[] = [],
     /** ID of the last message covered (`messages[messageRange[1] - 1]`). */
-    anchorMessageId?: string
+    anchorMessageId?: string,
+    /** Unresolved narrative threads at the end of this L1/L2 stretch. */
+    openThreads?: string[]
 ): Promise<MemorySummary> {
     const summary: MemorySummary = {
         id: crypto.randomUUID(),
@@ -421,6 +434,7 @@ export async function createSummary(
         childIds,
         createdAt: Date.now(),
         ...(anchorMessageId !== undefined ? { anchorMessageId } : {}),
+        ...(openThreads && openThreads.length > 0 ? { openThreads } : {}),
     };
 
     await saveSummary(summary);
@@ -619,6 +633,22 @@ export async function buildChronicle(
         }
     }
 
+    // Latest open threads from the on-branch L1 or L2 with the highest messageRange[1].
+    const latestWithThreads = [...sections, ...arcs]
+        .filter((s) => s.openThreads && s.openThreads.length > 0)
+        .sort((a, b) => b.messageRange[1] - a.messageRange[1] || a.level - b.level)[0];
+    const openThreadsLine = latestWithThreads?.openThreads?.length
+        ? `Open threads: ${latestWithThreads.openThreads.join('; ')}`
+        : undefined;
+    let includeThreads: string | undefined;
+    if (openThreadsLine) {
+        const threadTokens = countTokens(`\n\n${openThreadsLine}`);
+        if (threadTokens <= remaining) {
+            includeThreads = openThreadsLine;
+            remaining -= threadTokens;
+        }
+    }
+
     // 3. Sections with what is left, newest first.
     let keptSections: MemorySummary[] = [];
     if (sections.length > 0 && remaining > 0) {
@@ -631,7 +661,7 @@ export async function buildChronicle(
     const keptArcIds = new Set(keptArcs.map((a) => a.id));
     let keptSectionIds = new Set(keptSections.map((s) => s.id));
 
-    const assemble = (sectionIds: Set<string>, frags: MemorySummary[]) =>
+    const assemble = (sectionIds: Set<string>, frags: MemorySummary[], threads?: string) =>
         renderChronicle({
             arcs,
             sections,
@@ -642,20 +672,25 @@ export async function buildChronicle(
             renderArc,
             renderSection,
             renderOmittedSection,
+            openThreadsLine: threads,
         });
 
     // Verify against the REAL token count and shed the oldest Section until it fits: the
     // per-entry estimate can undershoot once everything is joined together.
-    let text = assemble(keptSectionIds, keptFragments);
+    let text = assemble(keptSectionIds, keptFragments, includeThreads);
     while (countTokens(text) > budget && keptSectionIds.size > 0) {
         const oldest = sections.find((s) => keptSectionIds.has(s.id))!;
         keptSectionIds = new Set([...keptSectionIds].filter((id) => id !== oldest.id));
-        text = assemble(keptSectionIds, keptFragments);
+        text = assemble(keptSectionIds, keptFragments, includeThreads);
+    }
+    if (countTokens(text) > budget && includeThreads) {
+        includeThreads = undefined;
+        text = assemble(keptSectionIds, keptFragments, includeThreads);
     }
     // Last resort: the Arcs alone still overflow. Give up the bridging fragments too.
     if (countTokens(text) > budget && keptFragments.length > 0) {
         keptFragments = [];
-        text = assemble(keptSectionIds, keptFragments);
+        text = assemble(keptSectionIds, keptFragments, includeThreads);
     }
     if (countTokens(text) > budget) return { text: '', stats };
 
@@ -678,8 +713,10 @@ function renderChronicle(input: {
     renderArc: (s: MemorySummary) => string;
     renderSection: (s: MemorySummary) => string;
     renderOmittedSection: (s: MemorySummary) => string;
+    openThreadsLine?: string;
 }): string {
-    const { arcs, sections, fragments, keptArcIds, keptSectionIds, arcNumber } = input;
+    const { arcs, sections, fragments, keptArcIds, keptSectionIds, arcNumber, openThreadsLine } =
+        input;
     const parts: string[] = [CHRONICLE_PREAMBLE];
 
     const droppedArcs = arcs.filter((a) => !keptArcIds.has(a.id));
@@ -724,6 +761,10 @@ function renderChronicle(input: {
                 .map((f) => f.content)
                 .join('\n')}`
         );
+    }
+
+    if (openThreadsLine) {
+        parts.push(openThreadsLine);
     }
 
     return parts.join('\n\n');

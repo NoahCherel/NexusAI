@@ -199,4 +199,33 @@ describe('buildChronicle', () => {
         expect(r.stats.omittedArcs).toBeGreaterThan(0);
         expect(r.text).toContain('omitted for space');
     });
+
+    it('chronicle ends with the latest open threads within budget', async () => {
+        const olderArc = summary(2, [0, 150], prose('ARC-OLD', 100), {
+            id: 'arc-1',
+            openThreads: ['Old resolved promise'],
+        });
+        const latestSection = summary(1, [150, 200], prose('SEC-NEW', 100), {
+            id: 'sec-new',
+            openThreads: ['Find the missing key', 'Pay back the smuggler'],
+        });
+        mockedGet.mockResolvedValue([olderArc, latestSection]);
+
+        const generous = await buildChronicle('conv-1', 5000, 250, undefined);
+        const lines = generous.text.trimEnd().split('\n');
+        expect(lines[lines.length - 1]).toBe(
+            'Open threads: Find the missing key; Pay back the smuggler'
+        );
+        expect(generous.text).not.toContain('Old resolved promise');
+
+        // Tight budget that fits the preamble + Arc, but not the Open threads line on top.
+        mockedGet.mockResolvedValue([olderArc]);
+        const arcWithThreads = await buildChronicle('conv-1', 5000, 250, undefined);
+        expect(arcWithThreads.text).toContain('Open threads: Old resolved promise');
+        const tightBudget = countTokens(arcWithThreads.text) - 2;
+        const tight = await buildChronicle('conv-1', tightBudget, 250, undefined);
+        expect(tight.text).toContain('ARC-OLD');
+        expect(countTokens(tight.text)).toBeLessThanOrEqual(tightBudget);
+        expect(tight.text).not.toContain('Open threads:');
+    });
 });
