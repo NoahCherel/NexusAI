@@ -1,6 +1,16 @@
-import { describe, it, expect } from 'vitest';
-import { parseRepeatedPhrases, isAnalysisStale } from '@/lib/ai/style-analyzer';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+import {
+    extractRepeatedPhrases,
+    parseRepeatedPhrases,
+    isAnalysisStale,
+} from '@/lib/ai/style-analyzer';
 import { buildLearnedBanBlock } from '@/lib/ai/rp-engine';
+import { backgroundAICall } from '@/lib/ai/background-ai';
+import { useSettingsStore } from '@/stores';
+
+vi.mock('@/lib/ai/background-ai', () => ({
+    backgroundAICall: vi.fn(),
+}));
 
 describe('parseRepeatedPhrases', () => {
     it('parses a plain JSON array', () => {
@@ -63,5 +73,39 @@ describe('buildLearnedBanBlock', () => {
     it('returns an empty string when there are no real rules', () => {
         expect(buildLearnedBanBlock([])).toBe('');
         expect(buildLearnedBanBlock(['   '])).toBe('');
+    });
+});
+
+describe('extractRepeatedPhrases', () => {
+    beforeEach(() => {
+        vi.mocked(backgroundAICall).mockReset();
+    });
+
+    it('extractRepeatedPhrases calls backgroundAICall with only a NanoGPT key', async () => {
+        useSettingsStore.setState({
+            apiKeys: [
+                {
+                    provider: 'nanogpt',
+                    encryptedKey: 'enc-nanogpt-only',
+                    isValid: true,
+                },
+            ],
+        });
+        vi.mocked(backgroundAICall).mockResolvedValue({
+            content: '["avoid repeating the rain metaphor", "vary opening verbs"]',
+            usedModel: 'deepseek-v4',
+            usedProvider: 'nanogpt',
+        });
+
+        const rules = await extractRepeatedPhrases([
+            'The rain drummed against the glass as she sighed.',
+            'The rain tapped on the sill as she frowned.',
+        ]);
+
+        expect(rules).toEqual(['avoid repeating the rain metaphor', 'vary opening verbs']);
+        expect(vi.mocked(backgroundAICall)).toHaveBeenCalledTimes(1);
+        const callArgs = vi.mocked(backgroundAICall).mock.calls[0][0];
+        expect(callArgs.apiKey).toBeUndefined();
+        expect(callArgs.disableReasoning).toBe(true);
     });
 });

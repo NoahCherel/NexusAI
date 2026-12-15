@@ -3,7 +3,7 @@ import { useConversationPersona } from '@/hooks/useConversationPersona';
 
 import { useState, useEffect } from 'react';
 import { useLorebookStore, useSettingsStore } from '@/stores';
-import { decryptApiKey } from '@/lib/crypto';
+import { backgroundAICall } from '@/lib/ai/background-ai';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -148,73 +148,17 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
 
         setIsSummarizing(true);
         try {
-            // Get API key from settings
-            const { apiKeys, backgroundModel } = useSettingsStore.getState();
-            const keyConfig = apiKeys.find((k) => k.provider === 'openrouter');
-            let apiKey = '';
-            if (keyConfig) {
-                apiKey = await decryptApiKey(keyConfig.encryptedKey);
-            }
-
-            // Direct call to OpenRouter API
-            const modelToUse = backgroundModel || 'deepseek/deepseek-r1-0528:free';
-            const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${apiKey}`,
-                    'HTTP-Referer': window.location.origin,
-                },
-                body: JSON.stringify({
-                    model: modelToUse,
-                    messages: [
-                        {
-                            role: 'system',
-                            content:
-                                'You are a lorebook entry summarizer. Condense the following text while keeping ALL essential information: character traits, relationships, abilities, appearance, and key facts. Be concise but complete. Output ONLY the condensed text, nothing else.',
-                        },
-                        {
-                            role: 'user',
-                            content: `Summarize this lorebook entry:\n\n${entry.content}`,
-                        },
-                    ],
-                    temperature: 0.3,
-                    max_tokens: 2000,
-                    stream: true,
-                }),
+            const result = await backgroundAICall({
+                systemPrompt:
+                    'You are a lorebook entry summarizer. Condense the following text while keeping ALL essential information: character traits, relationships, abilities, appearance, and key facts. Be concise but complete. Output ONLY the condensed text, nothing else.',
+                userPrompt: `Summarize this lorebook entry:\n\n${entry.content}`,
+                temperature: 0.3,
+                maxTokens: 2000,
+                disableReasoning: true,
+                thinkTagStrategy: 'strict-remove-blocks',
             });
 
-            if (!response.ok) throw new Error('Summarization failed');
-
-            const reader = response.body?.getReader();
-            if (!reader) throw new Error('No reader');
-
-            const decoder = new TextDecoder();
-            let summary = '';
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-
-                const chunk = decoder.decode(value, { stream: true });
-                const lines = chunk.split('\n').filter((line) => line.startsWith('data: '));
-
-                for (const line of lines) {
-                    const data = line.slice(6);
-                    if (data === '[DONE]') continue;
-                    try {
-                        const parsed = JSON.parse(data);
-                        const content = parsed.choices?.[0]?.delta?.content;
-                        if (content) summary += content;
-                    } catch {
-                        // Ignore parsing errors
-                    }
-                }
-            }
-
-            // Clean up summary (remove thoughts if any)
-            const cleanSummary = summary.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-
+            const cleanSummary = result?.content.trim() ?? '';
             if (cleanSummary && cleanSummary.length < entry.content.length) {
                 updateEntry(selectedEntryIndex, {
                     ...entry,

@@ -9,8 +9,6 @@
 // Lifecycle is deliberately separate from the post-turn analyzer (Phase 3): this runs only
 // when asked, on assistant text only, so it lives in its own module.
 
-import { useSettingsStore } from '@/stores';
-import { decryptApiKey } from '@/lib/crypto';
 import { backgroundAICall } from '@/lib/ai/background-ai';
 
 /** How many recent assistant replies to audit (Megumin uses 50). */
@@ -67,7 +65,7 @@ export function parseRepeatedPhrases(raw: string): string[] {
 
 /**
  * Audit recent assistant replies and return up to 5 generalised anti-repetition rules.
- * Returns [] on no input, no OpenRouter key, or model failure (caller handles gracefully).
+ * Returns [] on no input or model failure (caller handles gracefully).
  */
 export async function extractRepeatedPhrases(assistantMessages: string[]): Promise<string[]> {
     const recent = assistantMessages
@@ -75,18 +73,6 @@ export async function extractRepeatedPhrases(assistantMessages: string[]): Promi
         .filter(Boolean)
         .slice(-STYLE_SCAN_DEPTH);
     if (recent.length === 0) return [];
-
-    const { apiKeys, backgroundModel } = useSettingsStore.getState();
-    const orKey = apiKeys.find((k) => k.provider === 'openrouter');
-    if (!orKey) return [];
-
-    let apiKey: string;
-    try {
-        apiKey = await decryptApiKey(orKey.encryptedKey);
-        if (!apiKey) return [];
-    } catch {
-        return [];
-    }
 
     const systemPrompt = `You are a prose-repetition auditor for a roleplay writer.
 Read the AI replies and find the writer's most overused, repetitive, or cliché habits — crutch phrases, repeated sentence openings, recurring imagery, verbal tics.
@@ -99,10 +85,8 @@ Example: ["stop opening replies by describing the weather", "avoid 'a shiver ran
     const result = await backgroundAICall({
         systemPrompt,
         userPrompt,
-        apiKey,
         temperature: 0.2,
         maxTokens: 500,
-        backgroundModel,
         disableReasoning: true,
     });
     if (!result) return [];
