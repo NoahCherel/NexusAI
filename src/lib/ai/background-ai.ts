@@ -47,13 +47,8 @@ export class BackgroundContextLengthError extends Error {
 const CONTEXT_LENGTH_PATTERN =
     /context.length|context.window|maximum context|max(?:imum)?_?tokens|too many tokens|token limit|exceeds? the (?:model|context)|prompt is too long|input is too long/i;
 
-// Fallback model chain — tried in order, skips on 429
-const FREE_MODELS = [
-    'meta-llama/llama-3.3-70b-instruct:free',
-    'deepseek/deepseek-r1-0528:free',
-    'mistralai/mistral-small-3.1-24b-instruct:free',
-    'qwen/qwen3-8b:free',
-];
+// Fallback model chain — OpenRouter's free router handles model rotation server-side.
+export const FREE_MODELS = ['openrouter/free'];
 
 export interface BackgroundAIOptions {
     /**
@@ -129,18 +124,22 @@ async function resolveKey(provider: 'openrouter' | 'nanogpt'): Promise<string | 
 
 /**
  * Pick the NanoGPT model for background work: the user's explicit choice, else a cheap
- * capable model from their subscription list (fetched into settings.nanogptModels).
+ * capable non-thinking model from their subscription list (fetched into settings.nanogptModels).
  */
-function pickNanogptBackgroundModel(): string | null {
+export function pickNanogptBackgroundModel(): string | null {
     const { nanogptBackgroundModel, nanogptModels } = useSettingsStore.getState();
     if (nanogptBackgroundModel) return nanogptBackgroundModel;
     if (nanogptModels.length === 0) return null;
+    const nonThinking = nanogptModels.filter(
+        (m) => !/thinking/i.test(m.modelId) && !/thinking/i.test(m.name)
+    );
+    const pool = nonThinking.length > 0 ? nonThinking : nanogptModels;
     const preferences = [/deepseek/i, /glm/i, /qwen/i, /flash/i, /mini/i];
     for (const re of preferences) {
-        const hit = nanogptModels.find((m) => re.test(m.modelId) || re.test(m.name));
+        const hit = pool.find((m) => re.test(m.modelId) || re.test(m.name));
         if (hit) return hit.modelId;
     }
-    return nanogptModels[0].modelId;
+    return pool[0].modelId;
 }
 
 const NANO_FAILURE_COOLDOWN_MS = 60_000;

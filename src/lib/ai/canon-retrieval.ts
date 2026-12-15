@@ -60,7 +60,7 @@ async function getRetrievalConfig(
         }
         // The user's OpenRouter background override, else a cheap grounding-capable default.
         // NEVER the active RP model — that silently billed canon fetches at foreground rates.
-        const model = backgroundModel || 'google/gemini-3-flash-preview';
+        const model = backgroundModel || 'google/gemini-3.8-flash';
         return { apiKey, model };
     } catch (e) {
         console.warn('[Canon] API key decryption error:', e);

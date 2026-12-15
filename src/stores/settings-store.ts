@@ -38,8 +38,14 @@ export interface CustomModel {
 }
 
 // Default models available out of the box
-// Default models available out of the box
 export const DEFAULT_MODELS: CustomModel[] = [
+    {
+        id: 'openrouter-free',
+        name: 'Gratuit (routeur OpenRouter)',
+        modelId: 'openrouter/free',
+        provider: 'openrouter',
+        isFree: true,
+    },
     {
         id: 'gemini-3-1-pro',
         name: 'Gemini 3.1 Pro',
@@ -228,7 +234,7 @@ export const useSettingsStore = create<SettingsState>()(
             // Default state
             apiKeys: [],
             activeProvider: 'openrouter',
-            activeModel: 'deepseek/deepseek-r1-0528:free',
+            activeModel: 'openrouter/free',
             customModels: [],
             nanogptModels: [],
             temperature: 0.8,
