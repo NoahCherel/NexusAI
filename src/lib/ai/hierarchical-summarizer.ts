@@ -758,7 +758,7 @@ export async function buildChronicle(
         .filter((s) => s.openThreads && s.openThreads.length > 0)
         .sort((a, b) => b.messageRange[1] - a.messageRange[1] || a.level - b.level)[0];
     const openThreadsLine = latestWithThreads?.openThreads?.length
-        ? `Open threads: ${latestWithThreads.openThreads.join('; ')}`
+        ? `Open threads (as of ${rangeLabel(latestWithThreads.messageRange)}; some may have been resolved since): ${latestWithThreads.openThreads.join('; ')}`
         : undefined;
     let includeThreads: string | undefined;
     if (openThreadsLine) {

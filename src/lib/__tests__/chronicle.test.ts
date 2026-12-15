@@ -213,20 +213,25 @@ describe('buildChronicle', () => {
 
         const generous = await buildChronicle('conv-1', 5000, 250, undefined);
         const lines = generous.text.trimEnd().split('\n');
-        expect(lines[lines.length - 1]).toBe(
-            'Open threads: Find the missing key; Pay back the smuggler'
+        const threadLine = lines[lines.length - 1];
+        expect(threadLine).toBe(
+            'Open threads (as of messages 151-200; some may have been resolved since): Find the missing key; Pay back the smuggler'
         );
+        expect(threadLine).toContain('messages 151-200');
+        expect(threadLine).toContain('may have been resolved since');
         expect(generous.text).not.toContain('Old resolved promise');
 
         // Tight budget that fits the preamble + Arc, but not the Open threads line on top.
         mockedGet.mockResolvedValue([olderArc]);
         const arcWithThreads = await buildChronicle('conv-1', 5000, 250, undefined);
-        expect(arcWithThreads.text).toContain('Open threads: Old resolved promise');
+        expect(arcWithThreads.text).toContain(
+            'Open threads (as of messages 1-150; some may have been resolved since): Old resolved promise'
+        );
         const tightBudget = countTokens(arcWithThreads.text) - 2;
         const tight = await buildChronicle('conv-1', tightBudget, 250, undefined);
         expect(tight.text).toContain('ARC-OLD');
         expect(countTokens(tight.text)).toBeLessThanOrEqual(tightBudget);
-        expect(tight.text).not.toContain('Open threads:');
+        expect(tight.text).not.toContain('Open threads');
     });
 
     it('recall picks facts whose names appear in the scene', async () => {
