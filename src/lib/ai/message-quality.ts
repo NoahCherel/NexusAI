@@ -205,8 +205,6 @@ export function getAdaptiveChunkSize(
         chunkSize = 8; // High content density
     } else if (avgScore <= 4 || avgWords <= 20) {
         chunkSize = 13; // Light content: summarize less often
-    } else if (avgScore <= 3) {
-        chunkSize = 15; // Very light: maximum chunk size
     }
 
     return chunkSize;

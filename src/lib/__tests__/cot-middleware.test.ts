@@ -27,9 +27,8 @@ describe('splitStreamedReply', () => {
         expect(done.thought).toContain('I should be sneaky here');
     });
 
-    it('joins reasoning that the server streams as many small <think> blocks', () => {
-        // /api/chat wraps every reasoning delta in its own <think>…</think>.
-        const raw = '<think>I think</think><think> this is</think><think> fine</think>Answer';
+    it('extracts a single reasoning block streamed by /api/chat alongside visible content', () => {
+        const raw = '<think>I think this is fine</think>Answer';
         const result = splitStreamedReply(raw, 'openrouter');
         expect(result.thought).toBe('I think this is fine');
         expect(result.visible).toBe('Answer');

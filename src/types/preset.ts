@@ -22,17 +22,12 @@ export interface APIPreset {
     systemPromptTemplate: string;
     preHistoryInstructions?: string; // Added before chat history
     postHistoryInstructions?: string; // Added after chat history
-    promptNote?: string; // Inserted at specific depth
-    promptNoteDepth?: number;
     impersonationPrompt?: string; // For the "Robot" button
     assistantPrefill?: string; // Forces start of response
 
     // Toggles & Behavior
     enableReasoning: boolean;
-    includeNames: boolean;
-    banEmojis: boolean;
     useLorebooks: boolean;
-    useAutoSummarization: boolean;
     trimIncompleteSentences?: boolean;
     useFlexTier?: boolean;
 
@@ -103,10 +98,7 @@ export const DEFAULT_PRESETS: Omit<APIPreset, 'id' | 'createdAt'>[] = [
         stoppingStrings: [],
         systemPromptTemplate: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
         enableReasoning: false,
-        includeNames: true,
-        banEmojis: false,
         useLorebooks: true,
-        useAutoSummarization: true,
         useFlexTier: false,
         isDefault: true,
         builtinKey: 'balanced',
@@ -127,10 +119,7 @@ export const DEFAULT_PRESETS: Omit<APIPreset, 'id' | 'createdAt'>[] = [
         stoppingStrings: [],
         systemPromptTemplate: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
         enableReasoning: false,
-        includeNames: true,
-        banEmojis: true,
         useLorebooks: true,
-        useAutoSummarization: true,
         useFlexTier: false,
         isDefault: true,
         builtinKey: 'immersive-rp',
@@ -150,10 +139,7 @@ export const DEFAULT_PRESETS: Omit<APIPreset, 'id' | 'createdAt'>[] = [
         stoppingStrings: [],
         systemPromptTemplate: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
         enableReasoning: false,
-        includeNames: true,
-        banEmojis: false,
         useLorebooks: true,
-        useAutoSummarization: true,
         useFlexTier: false,
         isDefault: true,
         builtinKey: 'creative',
@@ -173,10 +159,7 @@ export const DEFAULT_PRESETS: Omit<APIPreset, 'id' | 'createdAt'>[] = [
         stoppingStrings: [],
         systemPromptTemplate: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
         enableReasoning: true,
-        includeNames: true,
-        banEmojis: false,
         useLorebooks: true,
-        useAutoSummarization: true,
         useFlexTier: false,
         isDefault: true,
         builtinKey: 'precise',

@@ -1156,70 +1156,72 @@ export function useChatGeneration({
                 useFlexTier: activePreset?.useFlexTier ?? useFlexTier,
             };
 
-            // A `:batch` model: the draft arrives whole after a few minutes. The wait is
-            // shown next to the input (there is no bubble for a draft) and Stop cancels it.
-            let batchDone = false;
-            if (activeProvider === 'openrouter' && isBatchModel(activeModel)) {
-                const controller = new AbortController();
-                abortControllerRef.current?.abort();
-                abortControllerRef.current = controller;
-                let submittedAt = 0;
-                try {
-                    const result = await runBatchedGeneration({
-                        body: requestBody,
-                        customId: crypto.randomUUID(),
-                        signal: controller.signal,
-                        onSubmitted: (_batchId, at) => {
-                            submittedAt = at;
-                            setBatchWait({ step: 'validating', submittedAt });
-                        },
-                        onStep: (step) => setBatchWait({ step, submittedAt }),
-                        fallbackNotice: 'brouillon généré en direct au tarif standard',
-                    });
-                    if (result) {
-                        // Same wire shape as the live route, so the shared parser below applies.
-                        generatedText =
-                            (result.reasoning ? `<think>${result.reasoning}</think>` : '') +
-                            result.content;
-                        if (result.usage.cost && result.usage.cost > 0) {
-                            useSettingsStore.getState().addWeeklySpend(result.usage.cost);
+            // Single AbortController for both batch and live impersonation so Stop aborts it.
+            const controller = new AbortController();
+            abortControllerRef.current?.abort();
+            abortControllerRef.current = controller;
+
+            try {
+                // A `:batch` model: the draft arrives whole after a few minutes. The wait is
+                // shown next to the input (there is no bubble for a draft) and Stop cancels it.
+                let batchDone = false;
+                if (activeProvider === 'openrouter' && isBatchModel(activeModel)) {
+                    let submittedAt = 0;
+                    try {
+                        const result = await runBatchedGeneration({
+                            body: requestBody,
+                            customId: crypto.randomUUID(),
+                            signal: controller.signal,
+                            onSubmitted: (_batchId, at) => {
+                                submittedAt = at;
+                                setBatchWait({ step: 'validating', submittedAt });
+                            },
+                            onStep: (step) => setBatchWait({ step, submittedAt }),
+                            fallbackNotice: 'brouillon généré en direct au tarif standard',
+                        });
+                        if (result) {
+                            // Same wire shape as the live route, so the shared parser below applies.
+                            generatedText =
+                                (result.reasoning ? `<think>${result.reasoning}</think>` : '') +
+                                result.content;
+                            if (result.usage.cost && result.usage.cost > 0) {
+                                useSettingsStore.getState().addWeeklySpend(result.usage.cost);
+                            }
+                            batchDone = true;
+                        } else {
+                            // Batch-only listing: the live route needs the base slug.
+                            requestBody.model = stripBatchSuffix(activeModel);
                         }
-                        batchDone = true;
-                    } else {
-                        // Batch-only listing: the live route needs the base slug.
-                        requestBody.model = stripBatchSuffix(activeModel);
+                    } finally {
+                        setBatchWait(null);
                     }
-                } catch (error) {
-                    if (error instanceof Error && error.name === 'AbortError') return;
-                    throw error;
-                } finally {
-                    setBatchWait(null);
-                    if (abortControllerRef.current === controller)
-                        abortControllerRef.current = null;
                 }
-            }
 
-            if (!batchDone) {
-                const response = await fetch('/api/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(requestBody),
-                });
+                if (!batchDone) {
+                    const response = await fetch('/api/chat', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(requestBody),
+                        signal: controller.signal,
+                    });
 
-                if (!response.ok) throw new Error('Impersonation failed');
+                    if (!response.ok) throw new Error('Impersonation failed');
 
-                const reader = response.body?.getReader();
-                if (!reader) throw new Error('No reader');
-                const decoder = new TextDecoder();
+                    const reader = response.body?.getReader();
+                    if (!reader) throw new Error('No reader');
+                    const decoder = new TextDecoder();
 
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    const chunk = decoder.decode(value, { stream: true });
-                    // We must accumulate the raw text first, because chunk-based parsing
-                    // of thoughts split across chunks is unreliable.
-                    generatedText += chunk;
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        const chunk = decoder.decode(value, { stream: true });
+                        // We must accumulate the raw text first, because chunk-based parsing
+                        // of thoughts split across chunks is unreliable.
+                        generatedText += chunk;
+                    }
                 }
+            } finally {
+                if (abortControllerRef.current === controller) abortControllerRef.current = null;
             }
 
             // Strip the trailing usage sentinel — the drafted text goes into the input box.
@@ -1234,6 +1236,7 @@ export function useChatGeneration({
             const final = normalizeCoT(generatedText, activeProvider);
             return final.content;
         } catch (err) {
+            if (err instanceof Error && err.name === 'AbortError') return;
             console.error('Impersonation error:', err);
         } finally {
             setIsLoading(false);

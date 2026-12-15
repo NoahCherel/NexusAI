@@ -151,8 +151,6 @@ export function splitStreamedReply(
     provider?: string
 ): { visible: string; thought: string; usage?: ProviderUsage } {
     const { clean, usage } = extractUsageSentinel(raw);
-    // /api/chat wraps each reasoning delta in its own <think>…</think>: join them back into
-    // one block, or the thought would be split into one trimmed paragraph per delta.
-    const parsed = parseStreamingChunk(clean.replace(/<\/think><think>/g, ''), provider);
+    const parsed = parseStreamingChunk(clean, provider);
     return { visible: parsed.visibleContent, thought: parsed.thoughtContent, usage };
 }

@@ -158,7 +158,6 @@ export function PresetEditor() {
                         json.enableReasoning ??
                         base.enableReasoning ??
                         false,
-                    includeNames: json.names_in_completion ?? base.includeNames,
                     useFlexTier:
                         json.use_flex_tier ??
                         json.useFlexTier ??
@@ -346,33 +345,6 @@ export function PresetEditor() {
                                     className="min-h-[100px] font-mono text-sm"
                                     placeholder="Consignes pour la prochaine réponse…"
                                 />
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <div className="md:col-span-2 space-y-2">
-                                    <Label>Note de prompt (note d&apos;auteur)</Label>
-                                    <Textarea
-                                        value={activePreset.promptNote || ''}
-                                        onChange={(e) => update({ promptNote: e.target.value })}
-                                        className="min-h-[80px]"
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label>Profondeur d&apos;insertion</Label>
-                                    <Input
-                                        type="number"
-                                        value={activePreset.promptNoteDepth || 4}
-                                        onChange={(e) =>
-                                            update({
-                                                promptNoteDepth: parseInt(e.target.value) || 0,
-                                            })
-                                        }
-                                        min={0}
-                                    />
-                                    <p className="text-[10px] text-muted-foreground">
-                                        Messages depuis la fin
-                                    </p>
-                                </div>
                             </div>
 
                             <div className="space-y-2">
@@ -680,69 +652,6 @@ export function PresetEditor() {
                                         onClick={setReasoning}
                                     >
                                         {reasoning ? 'On' : 'Off'}
-                                    </Button>
-                                </div>
-
-                                <div className="flex items-center justify-between p-2 border rounded">
-                                    <div>
-                                        <p className="text-sm font-medium">Inclure les noms</p>
-                                        <p className="text-xs text-muted-foreground">
-                                            Préfixe les messages par les noms
-                                        </p>
-                                    </div>
-                                    <Button
-                                        size="sm"
-                                        variant={
-                                            activePreset.includeNames ? 'default' : 'secondary'
-                                        }
-                                        onClick={() =>
-                                            update({ includeNames: !activePreset.includeNames })
-                                        }
-                                    >
-                                        {activePreset.includeNames ? 'Oui' : 'Non'}
-                                    </Button>
-                                </div>
-
-                                <div className="flex items-center justify-between p-2 border rounded">
-                                    <div>
-                                        <p className="text-sm font-medium">Bannir les emojis</p>
-                                        <p className="text-xs text-muted-foreground">
-                                            Retire les emojis des réponses
-                                        </p>
-                                    </div>
-                                    <Button
-                                        size="sm"
-                                        variant={activePreset.banEmojis ? 'default' : 'secondary'}
-                                        onClick={() =>
-                                            update({ banEmojis: !activePreset.banEmojis })
-                                        }
-                                    >
-                                        {activePreset.banEmojis ? 'Oui' : 'Non'}
-                                    </Button>
-                                </div>
-
-                                <div className="flex items-center justify-between p-2 border rounded">
-                                    <div>
-                                        <p className="text-sm font-medium">Résumé automatique</p>
-                                        <p className="text-xs text-muted-foreground">
-                                            Résume périodiquement l&apos;historique
-                                        </p>
-                                    </div>
-                                    <Button
-                                        size="sm"
-                                        variant={
-                                            activePreset.useAutoSummarization
-                                                ? 'default'
-                                                : 'secondary'
-                                        }
-                                        onClick={() =>
-                                            update({
-                                                useAutoSummarization:
-                                                    !activePreset.useAutoSummarization,
-                                            })
-                                        }
-                                    >
-                                        {activePreset.useAutoSummarization ? 'On' : 'Off'}
                                     </Button>
                                 </div>
 

@@ -588,7 +588,7 @@ export function buildDynamicContextBlock(options: DynamicContextOptions): string
 
     return (
         `[CURRENT CONTEXT — up-to-date reference for this turn. The durable rules and canon above still apply.\n` +
-        `Priority of truth: CANON > IN THIS RP > Story summary > Relevant past events > Lorebook. On conflict, the higher source wins.]\n\n` +
+        `Priority of truth: CANON > IN THIS RP > Chronicle > Lorebook. On conflict, the higher source wins.]\n\n` +
         parts.join('\n\n')
     );
 }

@@ -157,6 +157,20 @@ export async function POST(req: NextRequest) {
                 }
                 let usageData: StreamUsage | null = null;
                 let serviceTier: string | null = null;
+                let inThink = false;
+                const emitReasoning = (text: string) => {
+                    if (!inThink) {
+                        controller.enqueue(encoder.encode('<think>'));
+                        inThink = true;
+                    }
+                    controller.enqueue(encoder.encode(text));
+                };
+                const closeThink = () => {
+                    if (inThink) {
+                        controller.enqueue(encoder.encode('</think>'));
+                        inThink = false;
+                    }
+                };
                 try {
                     for await (const chunk of stream) {
                         const chunkUsage = (chunk as { usage?: StreamUsage }).usage;
@@ -166,10 +180,6 @@ export async function POST(req: NextRequest) {
 
                         const delta = chunk.choices[0]?.delta;
 
-                        if (delta?.content) {
-                            controller.enqueue(encoder.encode(delta.content));
-                        }
-
                         // Handle reasoning tokens from OpenRouter and OpenAI-compatible providers
                         // (e.g. NanoGPT / DeepSeek / GLM `reasoning_content`).
                         // `reasoning` and `reasoning_details` can both be present in the same
@@ -178,22 +188,25 @@ export async function POST(req: NextRequest) {
                         const reasoningChunk =
                             extendedDelta?.reasoning || extendedDelta?.reasoning_content;
                         if (reasoningChunk) {
-                            // Wrap reasoning in special tags for client-side parsing
-                            controller.enqueue(encoder.encode(`<think>${reasoningChunk}</think>`));
+                            emitReasoning(reasoningChunk);
                         } else if (extendedDelta?.reasoning_details) {
                             // Handle reasoning_details array format
                             const details = extendedDelta.reasoning_details;
                             if (Array.isArray(details)) {
                                 for (const detail of details) {
                                     if (detail.type === 'reasoning.text' && detail.text) {
-                                        controller.enqueue(
-                                            encoder.encode(`<think>${detail.text}</think>`)
-                                        );
+                                        emitReasoning(detail.text);
                                     }
                                 }
                             }
                         }
+
+                        if (delta?.content) {
+                            closeThink();
+                            controller.enqueue(encoder.encode(delta.content));
+                        }
                     }
+                    closeThink();
                     // Trailing usage sentinel, parsed (and stripped) by the client.
                     if (usageData) {
                         controller.enqueue(
