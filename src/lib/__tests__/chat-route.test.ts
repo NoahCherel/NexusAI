@@ -111,3 +111,79 @@ describe('POST /api/chat reasoning stream', () => {
         expect(text).toContain('<think>Only thinking until token cap</think>\n<|nexus_usage|>');
     });
 });
+
+describe('POST /api/chat NanoGPT usage reporting', () => {
+    beforeEach(() => {
+        createMock.mockReset();
+    });
+
+    it('requests stream_options on NanoGPT and accepts a trailing usage-only chunk with choices: []', async () => {
+        createMock.mockResolvedValueOnce(
+            mockStream([
+                { choices: [{ delta: { content: 'Bonjour.' } }] },
+                {
+                    choices: [],
+                    usage: {
+                        prompt_tokens: 400,
+                        completion_tokens: 15,
+                        prompt_tokens_details: { cached_tokens: 300 },
+                    },
+                },
+            ])
+        );
+
+        const res = await POST(
+            makeRequest({
+                provider: 'nanogpt',
+                model: 'deepseek/deepseek-v4',
+                apiKey: 'nano-test',
+                messages: [{ role: 'user', content: 'Salut' }],
+            })
+        );
+
+        expect(res.status).toBe(200);
+        expect(createMock).toHaveBeenCalledTimes(1);
+        expect(createMock.mock.calls[0][0]).toMatchObject({
+            stream: true,
+            stream_options: { include_usage: true },
+        });
+
+        const text = await res.text();
+        const parsed = splitStreamedReply(text, 'nanogpt');
+        expect(parsed.visible).toBe('Bonjour.');
+        expect(parsed.usage).toMatchObject({
+            promptTokens: 400,
+            completionTokens: 15,
+            cachedTokens: 300,
+        });
+    });
+
+    it('retries NanoGPT once without stream_options when create rejects with HTTP 400', async () => {
+        const err400 = Object.assign(new Error('stream_options not supported'), { status: 400 });
+        createMock
+            .mockRejectedValueOnce(err400)
+            .mockResolvedValueOnce(
+                mockStream([
+                    { choices: [{ delta: { content: 'Fallback ' } }] },
+                    { choices: [{ delta: { content: 'reply.' } }] },
+                ])
+            );
+
+        const res = await POST(
+            makeRequest({
+                provider: 'nanogpt',
+                model: 'deepseek/deepseek-v4',
+                apiKey: 'nano-test',
+                messages: [{ role: 'user', content: 'Test' }],
+            })
+        );
+
+        expect(res.status).toBe(200);
+        expect(createMock).toHaveBeenCalledTimes(2);
+        expect(createMock.mock.calls[0][0]).toHaveProperty('stream_options', {
+            include_usage: true,
+        });
+        expect(createMock.mock.calls[1][0]).not.toHaveProperty('stream_options');
+        expect(await res.text()).toBe('Fallback reply.');
+    });
+});

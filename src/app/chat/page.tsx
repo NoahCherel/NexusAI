@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/api-notification';
 import { buildContextPreview } from '@/lib/ai/rag-service';
 import { buildRetrievalStack } from '@/lib/ai/conversation-context';
+import { cacheHitRatio } from '@/lib/ai/usage-sentinel';
 import type { ContextSection } from '@/types/rag';
 
 export default function ChatPage() {
@@ -1104,6 +1105,7 @@ export default function ChatPage() {
                     tokenBreakdown={contextPreviewData.tokenBreakdown}
                     historyWindow={contextPreviewData.historyWindow}
                     chronicleStats={contextPreviewData.chronicleStats}
+                    cacheHitRatio={cacheHitRatio(messages as CAMessage[])}
                 />
             )}
         </div>

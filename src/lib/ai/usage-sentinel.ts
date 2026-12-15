@@ -5,6 +5,8 @@
  * or a saved note would otherwise ingest the raw sentinel as content.
  */
 
+import type { Message } from '@/types/chat';
+
 export interface ProviderUsage {
     promptTokens: number;
     completionTokens: number;
@@ -35,4 +37,31 @@ export function extractUsageSentinel(raw: string): { clean: string; usage?: Prov
     } catch {
         return { clean }; // malformed sentinel — caller falls back to local estimates
     }
+}
+
+/**
+ * Aggregate prompt-cache hit ratio across the last `last` assistant messages carrying real
+ * (provider-reported, non-estimated) usage. Returns null when no real usage exists yet.
+ */
+export function cacheHitRatio(messages: Message[], last = 10): number | null {
+    if (last <= 0) return null;
+    const real = messages
+        .filter(
+            (m) =>
+                m.role === 'assistant' &&
+                !!m.usage &&
+                !m.usage.estimated &&
+                m.usage.promptTokens > 0
+        )
+        .slice(-last);
+    if (real.length === 0) return null;
+
+    let cachedSum = 0;
+    let promptSum = 0;
+    for (const m of real) {
+        cachedSum += m.usage!.cachedTokens ?? 0;
+        promptSum += m.usage!.promptTokens;
+    }
+    if (promptSum <= 0) return null;
+    return cachedSum / promptSum;
 }

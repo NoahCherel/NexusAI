@@ -47,6 +47,8 @@ interface ContextPreviewPanelProps {
         omittedSections: number;
         uncoveredEvictedMessages: number;
     };
+    /** Measured prompt-cache hit ratio over recent real-usage replies (0..1), or null. */
+    cacheHitRatio?: number | null;
 }
 
 const sectionIcons: Record<string, React.ReactNode> = {
@@ -87,6 +89,7 @@ export function ContextPreviewPanel({
     tokenBreakdown,
     historyWindow,
     chronicleStats,
+    cacheHitRatio,
 }: ContextPreviewPanelProps) {
     const [expandedSections, setExpandedSections] = useState<Set<number>>(new Set());
 
@@ -290,6 +293,12 @@ export function ContextPreviewPanel({
                                             )}
                                         </p>
                                     )}
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Cache (10 derniers messages) :{' '}
+                                        {cacheHitRatio !== null && cacheHitRatio !== undefined
+                                            ? `${Math.round(cacheHitRatio * 100)} %`
+                                            : 'non mesuré'}
+                                    </p>
                                 </div>
                             )}
 

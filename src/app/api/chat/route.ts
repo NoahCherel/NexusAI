@@ -121,8 +121,8 @@ export async function POST(req: NextRequest) {
             if (isClaudeModelId(String(effectiveModelId))) {
                 applyClaudeCacheBreakpoints(fullMessages, cachePrefixLength);
             }
-            // Usage reporting is skipped defensively for NanoGPT (compatibility unverified —
-            // a 400 here would break the user's main RP flow); the client estimates locally.
+            // Request provider usage on NanoGPT; if an endpoint rejects stream_options with
+            // HTTP 400, we retry once below without it so the reply still streams normally.
             requestBody = {
                 model: effectiveModelId,
                 messages: prepareModelMessages(fullMessages, effectiveModelId, cachePrefixLength),
@@ -132,6 +132,7 @@ export async function POST(req: NextRequest) {
                 frequency_penalty: frequencyPenalty,
                 presence_penalty: presencePenalty,
                 stop: stoppingStrings,
+                stream_options: { include_usage: true },
             };
         } else {
             throw new Error('Invalid provider');
@@ -139,10 +140,25 @@ export async function POST(req: NextRequest) {
 
         // Create streaming response using OpenAI SDK
         // The stream: true option returns an AsyncIterable
-        const stream = await client.chat.completions.create({
-            ...requestBody,
-            stream: true,
-        } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming);
+        let stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>;
+        try {
+            stream = await client.chat.completions.create({
+                ...requestBody,
+                stream: true,
+            } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming);
+        } catch (err) {
+            const status = (err as { status?: number })?.status;
+            if (provider === 'nanogpt' && status === 400 && requestBody.stream_options) {
+                const { stream_options: _dropped, ...withoutStreamOptions } = requestBody;
+                void _dropped;
+                stream = await client.chat.completions.create({
+                    ...withoutStreamOptions,
+                    stream: true,
+                } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming);
+            } else {
+                throw err;
+            }
+        }
 
         // Create a ReadableStream for SSE
         const encoder = new TextEncoder();
@@ -178,7 +194,7 @@ export async function POST(req: NextRequest) {
                         const tier = (chunk as { service_tier?: string | null }).service_tier;
                         if (typeof tier === 'string') serviceTier = tier;
 
-                        const delta = chunk.choices[0]?.delta;
+                        const delta = chunk.choices?.[0]?.delta;
 
                         // Handle reasoning tokens from OpenRouter and OpenAI-compatible providers
                         // (e.g. NanoGPT / DeepSeek / GLM `reasoning_content`).
