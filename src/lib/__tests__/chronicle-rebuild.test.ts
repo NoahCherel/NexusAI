@@ -3,7 +3,7 @@ import type { Message } from '@/types';
 import {
     buildChronicleReplacement,
     planChronicleRebuild,
-    type SummarizerCall,
+    type SummaryRequester,
 } from '@/lib/ai/chronicle-rebuild';
 
 const messages = (count: number): Message[] =>
@@ -19,8 +19,13 @@ const messages = (count: number): Message[] =>
         regenerationIndex: 0,
     }));
 
-const answering = (summary: string): SummarizerCall =>
-    vi.fn(async () => JSON.stringify({ summary, keyFacts: ['fait'] }));
+const answering = (summary: string): SummaryRequester =>
+    vi.fn(async () => ({
+        status: 'ok' as const,
+        summary,
+        keyFacts: ['fait'],
+        openThreads: [],
+    }));
 
 describe('planChronicleRebuild', () => {
     it('refuses a conversation too short to produce a single fragment', () => {
@@ -57,7 +62,7 @@ describe('buildChronicleReplacement', () => {
             ...base,
             messages: msgs,
             plan: { chunkSize: 2, totalChunks: 15 },
-            call: answering('résumé'),
+            summarize: answering('résumé'),
         });
 
         const byLevel = (level: number) => result.summaries.filter((s) => s.level === level);
@@ -94,8 +99,10 @@ describe('buildChronicleReplacement', () => {
             ...base,
             messages: messages(8),
             plan: { chunkSize: 2, totalChunks: 4 },
-            call: async () =>
-                ++call === 2 ? null : JSON.stringify({ summary: 'ok', keyFacts: [] }),
+            summarize: async () =>
+                ++call === 2
+                    ? { status: 'unparseable' }
+                    : { status: 'ok', summary: 'ok', keyFacts: [], openThreads: [] },
         });
 
         expect(result.summaries.filter((s) => s.level === 0)).toHaveLength(3);
@@ -107,7 +114,7 @@ describe('buildChronicleReplacement', () => {
             ...base,
             messages: messages(8),
             plan: { chunkSize: 2, totalChunks: 4 },
-            call: async () => null,
+            summarize: async () => ({ status: 'unavailable' }),
         });
 
         expect(result.summaries).toEqual([]);
@@ -122,9 +129,9 @@ describe('buildChronicleReplacement', () => {
             messages: messages(20),
             plan: { chunkSize: 2, totalChunks: 10 },
             signal: controller.signal,
-            call: async () => {
+            summarize: async () => {
                 if (++call === 3) controller.abort();
-                return JSON.stringify({ summary: 'ok', keyFacts: [] });
+                return { status: 'ok', summary: 'ok', keyFacts: [], openThreads: [] };
             },
         });
 

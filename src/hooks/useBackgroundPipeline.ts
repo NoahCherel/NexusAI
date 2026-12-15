@@ -17,7 +17,6 @@ import type { Message } from '@/types/chat';
 import type { MemorySummary } from '@/types/rag';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useChatStore } from '@/stores/chat-store';
-import { backgroundAICall } from '@/lib/ai/background-ai';
 import { getAdaptiveChunkSize } from '@/lib/ai/message-quality';
 
 /**
@@ -34,18 +33,13 @@ import {
     getL1SummariesForL2,
     isSummaryOnBranch,
     planNextFragment,
-    parseSummarizationResponse,
+    requestSummary,
     buildL0Prompt,
     buildL1Prompt,
     buildL2Prompt,
     createSummary,
     summaryAnchor,
     DEFAULT_CHUNK_SIZE,
-    SUMMARY_MAX_TOKENS,
-    SUMMARY_TIMEOUT_MS,
-    SUMMARIZATION_PROMPT_L0,
-    SUMMARIZATION_PROMPT_L1,
-    SUMMARIZATION_PROMPT_L2,
 } from '@/lib/ai/hierarchical-summarizer';
 import { getSummariesByConversation } from '@/lib/db';
 import { runPostBeatAnalyses, type PostBeatParams } from '@/lib/ai/post-beat';
@@ -160,25 +154,19 @@ export function useBackgroundPipeline({
                         `[RAG] Creating L0 summary for messages ${startIdx}-${endIdx} (adaptive chunk=${adaptiveChunkSize})`
                     );
 
-                    const result = await backgroundAICall({
-                        systemPrompt: SUMMARIZATION_PROMPT_L0,
-                        userPrompt: buildL0Prompt(chunk, character.name, userName),
-                        temperature: 0.3,
-                        maxTokens: SUMMARY_MAX_TOKENS,
-                        timeoutMs: SUMMARY_TIMEOUT_MS,
-                        thinkTagStrategy: 'strict-remove-blocks',
-                        backgroundModel,
-                    });
-                    if (!result) break; // model unavailable — stop rather than hammer it
-
-                    const parsed = parseSummarizationResponse(result.content);
-                    if (!parsed) continue;
+                    const res = await requestSummary(
+                        0,
+                        buildL0Prompt(chunk, character.name, userName),
+                        { backgroundModel }
+                    );
+                    if (res.status === 'unavailable') break; // model unavailable — stop rather than hammer it
+                    if (res.status === 'unparseable') continue;
 
                     const summary = await createSummary(
                         activeConversationId,
                         0,
-                        parsed.summary,
-                        parsed.keyFacts,
+                        res.summary,
+                        res.keyFacts,
                         [startIdx, endIdx],
                         [],
                         summaryAnchor(messages, [startIdx, endIdx])
@@ -196,37 +184,25 @@ export function useBackgroundPipeline({
                         console.log('[RAG] Creating L1 summary from', l0s.length, 'L0 summaries');
                         const prompt = buildL1Prompt(l0s);
 
-                        const result = await backgroundAICall({
-                            systemPrompt: SUMMARIZATION_PROMPT_L1,
-                            userPrompt: prompt,
-                            temperature: 0.3,
-                            maxTokens: SUMMARY_MAX_TOKENS,
-                            timeoutMs: SUMMARY_TIMEOUT_MS,
-                            thinkTagStrategy: 'strict-remove-blocks',
-                            backgroundModel,
-                        });
-
-                        if (result) {
-                            const parsed = parseSummarizationResponse(result.content);
-                            if (parsed) {
-                                const range: [number, number] = [
-                                    Math.min(...l0s.map((s) => s.messageRange[0])),
-                                    Math.max(...l0s.map((s) => s.messageRange[1])),
-                                ];
-                                const lastChild = [...l0s]
-                                    .sort((a, b) => a.messageRange[1] - b.messageRange[1])
-                                    .at(-1);
-                                await createSummary(
-                                    activeConversationId,
-                                    1,
-                                    parsed.summary,
-                                    parsed.keyFacts,
-                                    range,
-                                    l0s.map((s) => s.id),
-                                    lastChild?.anchorMessageId
-                                );
-                                console.log('[RAG] L1 summary created');
-                            }
+                        const res = await requestSummary(1, prompt, { backgroundModel });
+                        if (res.status === 'ok') {
+                            const range: [number, number] = [
+                                Math.min(...l0s.map((s) => s.messageRange[0])),
+                                Math.max(...l0s.map((s) => s.messageRange[1])),
+                            ];
+                            const lastChild = [...l0s]
+                                .sort((a, b) => a.messageRange[1] - b.messageRange[1])
+                                .at(-1);
+                            await createSummary(
+                                activeConversationId,
+                                1,
+                                res.summary,
+                                res.keyFacts,
+                                range,
+                                l0s.map((s) => s.id),
+                                lastChild?.anchorMessageId
+                            );
+                            console.log('[RAG] L1 summary created');
                         }
                     }
                 } else {
@@ -247,37 +223,25 @@ export function useBackgroundPipeline({
                         );
                         const prompt = buildL2Prompt(l1s);
 
-                        const result = await backgroundAICall({
-                            systemPrompt: SUMMARIZATION_PROMPT_L2,
-                            userPrompt: prompt,
-                            temperature: 0.3,
-                            maxTokens: SUMMARY_MAX_TOKENS,
-                            timeoutMs: SUMMARY_TIMEOUT_MS,
-                            thinkTagStrategy: 'strict-remove-blocks',
-                            backgroundModel,
-                        });
-
-                        if (result) {
-                            const parsed = parseSummarizationResponse(result.content);
-                            if (parsed) {
-                                const range: [number, number] = [
-                                    Math.min(...l1s.map((s) => s.messageRange[0])),
-                                    Math.max(...l1s.map((s) => s.messageRange[1])),
-                                ];
-                                const lastChild = [...l1s]
-                                    .sort((a, b) => a.messageRange[1] - b.messageRange[1])
-                                    .at(-1);
-                                await createSummary(
-                                    activeConversationId,
-                                    2,
-                                    parsed.summary,
-                                    parsed.keyFacts,
-                                    range,
-                                    l1s.map((s) => s.id),
-                                    lastChild?.anchorMessageId
-                                );
-                                console.log('[RAG] L2 arc summary created');
-                            }
+                        const res = await requestSummary(2, prompt, { backgroundModel });
+                        if (res.status === 'ok') {
+                            const range: [number, number] = [
+                                Math.min(...l1s.map((s) => s.messageRange[0])),
+                                Math.max(...l1s.map((s) => s.messageRange[1])),
+                            ];
+                            const lastChild = [...l1s]
+                                .sort((a, b) => a.messageRange[1] - b.messageRange[1])
+                                .at(-1);
+                            await createSummary(
+                                activeConversationId,
+                                2,
+                                res.summary,
+                                res.keyFacts,
+                                range,
+                                l1s.map((s) => s.id),
+                                lastChild?.anchorMessageId
+                            );
+                            console.log('[RAG] L2 arc summary created');
                         }
                     }
                 }

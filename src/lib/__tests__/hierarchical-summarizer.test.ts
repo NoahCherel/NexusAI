@@ -1,7 +1,7 @@
 /**
  * Tests for the hierarchical summarizer.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     shouldCreateL0Summary,
     shouldCreateL1Summary,
@@ -12,11 +12,24 @@ import {
     parseSummarizationResponse,
     isSummaryOnBranch,
     planNextFragment,
+    requestSummary,
     SUMMARY_MAX_TOKENS,
+    SUMMARY_TIMEOUT_MS,
+    SUMMARIZATION_PROMPT_L0,
+    SUMMARIZATION_PROMPT_L1,
+    SUMMARIZATION_PROMPT_L2,
 } from '../ai/hierarchical-summarizer';
-import { normalizeThinkText } from '../ai/background-ai';
+import { backgroundAICall, normalizeThinkText } from '../ai/background-ai';
 import type { MemorySummary } from '@/types/rag';
 import type { Message } from '@/types/chat';
+
+vi.mock('../ai/background-ai', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../ai/background-ai')>();
+    return {
+        ...actual,
+        backgroundAICall: vi.fn(),
+    };
+});
 
 // Helper to create mock summary
 function mockSummary(overrides: Partial<MemorySummary> = {}): MemorySummary {
@@ -324,5 +337,61 @@ describe('planNextFragment', () => {
         expect(planned!.chunk).toHaveLength(10);
         expect(planned!.chunk.map((m) => m.id)).toEqual(branchB.slice(0, 10).map((m) => m.id));
         expect(planned!.previousFragment).toBeUndefined();
+    });
+});
+
+describe('requestSummary', () => {
+    const mockedBgCall = vi.mocked(backgroundAICall);
+
+    beforeEach(() => {
+        mockedBgCall.mockReset();
+    });
+
+    it('requestSummary returns unavailable on null / unparseable on garbage / ok with arrays', async () => {
+        const controller = new AbortController();
+
+        mockedBgCall.mockResolvedValueOnce(null);
+        const unavail = await requestSummary(0, 'prompt L0', {
+            backgroundModel: 'test/model',
+            signal: controller.signal,
+        });
+        expect(unavail).toEqual({ status: 'unavailable' });
+        expect(mockedBgCall).toHaveBeenCalledWith({
+            systemPrompt: SUMMARIZATION_PROMPT_L0,
+            userPrompt: 'prompt L0',
+            temperature: 0.3,
+            maxTokens: SUMMARY_MAX_TOKENS,
+            timeoutMs: SUMMARY_TIMEOUT_MS,
+            thinkTagStrategy: 'strict-remove-blocks',
+            backgroundModel: 'test/model',
+            signal: controller.signal,
+        });
+
+        mockedBgCall.mockResolvedValueOnce({
+            content: '{"garbage": 123}',
+            usedModel: 'test/model',
+            usedProvider: 'nanogpt',
+        });
+        const bad = await requestSummary(1, 'prompt L1');
+        expect(bad).toEqual({ status: 'unparseable' });
+        expect(mockedBgCall).toHaveBeenLastCalledWith(
+            expect.objectContaining({ systemPrompt: SUMMARIZATION_PROMPT_L1 })
+        );
+
+        mockedBgCall.mockResolvedValueOnce({
+            content: '{"summary": "The truce collapsed at dawn.", "keyFacts": ["Truce broken"]}',
+            usedModel: 'test/model',
+            usedProvider: 'nanogpt',
+        });
+        const ok = await requestSummary(2, 'prompt L2');
+        expect(ok).toEqual({
+            status: 'ok',
+            summary: 'The truce collapsed at dawn.',
+            keyFacts: ['Truce broken'],
+            openThreads: [],
+        });
+        expect(mockedBgCall).toHaveBeenLastCalledWith(
+            expect.objectContaining({ systemPrompt: SUMMARIZATION_PROMPT_L2 })
+        );
     });
 });

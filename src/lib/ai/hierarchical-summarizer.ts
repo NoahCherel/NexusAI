@@ -17,6 +17,7 @@ import type { MemorySummary, SummaryLevel } from '@/types/rag';
 import type { Message } from '@/types/chat';
 import { saveSummary, getSummariesByConversation } from '@/lib/db';
 import { countTokens } from '@/lib/tokenizer';
+import { backgroundAICall } from './background-ai';
 import { fitRankedBlock } from './rag-budget';
 
 // Configuration
@@ -292,6 +293,50 @@ export function parseSummarizationResponse(
         // If JSON parse fails, use the cleaned text
         return { summary: cleanText, keyFacts: [] };
     }
+}
+
+export type SummaryResult =
+    | { status: 'ok'; summary: string; keyFacts: string[]; openThreads: string[] }
+    | { status: 'unavailable' }
+    | { status: 'unparseable' };
+
+const LEVEL_PROMPTS: Record<SummaryLevel, string> = {
+    0: SUMMARIZATION_PROMPT_L0,
+    1: SUMMARIZATION_PROMPT_L1,
+    2: SUMMARIZATION_PROMPT_L2,
+};
+
+/**
+ * Single entry point for Chronicle summarization calls (L0 / L1 / L2).
+ * Uses `backgroundAICall` with the shared summary budget, timeout, and think-tag stripping
+ * (including `background-ai.ts`'s automatic `max_tokens` step-down on HTTP 400).
+ */
+export async function requestSummary(
+    level: SummaryLevel,
+    userPrompt: string,
+    opts?: { backgroundModel?: string | null; signal?: AbortSignal }
+): Promise<SummaryResult> {
+    const result = await backgroundAICall({
+        systemPrompt: LEVEL_PROMPTS[level],
+        userPrompt,
+        temperature: 0.3,
+        maxTokens: SUMMARY_MAX_TOKENS,
+        timeoutMs: SUMMARY_TIMEOUT_MS,
+        thinkTagStrategy: 'strict-remove-blocks',
+        backgroundModel: opts?.backgroundModel,
+        signal: opts?.signal,
+    });
+    if (!result) return { status: 'unavailable' };
+
+    const parsed = parseSummarizationResponse(result.content);
+    if (!parsed) return { status: 'unparseable' };
+
+    return {
+        status: 'ok',
+        summary: parsed.summary,
+        keyFacts: parsed.keyFacts,
+        openThreads: [],
+    };
 }
 
 /**

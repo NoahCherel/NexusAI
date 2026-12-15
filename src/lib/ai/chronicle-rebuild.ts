@@ -16,16 +16,13 @@ import type { Message } from '@/types';
 import type { MemorySummary, SummaryLevel } from '@/types/rag';
 import {
     DEFAULT_CHUNK_SIZE,
-    SUMMARIZATION_PROMPT_L0,
-    SUMMARIZATION_PROMPT_L1,
-    SUMMARIZATION_PROMPT_L2,
     buildL0Prompt,
     buildL1Prompt,
     buildL2Prompt,
     getL0SummariesForL1,
     getL1SummariesForL2,
-    parseSummarizationResponse,
     summaryAnchor,
+    type SummaryResult,
 } from './hierarchical-summarizer';
 import { getAdaptiveChunkSize } from './message-quality';
 
@@ -63,10 +60,10 @@ export function planChronicleRebuild(
 }
 
 /** One summarization round-trip. Injected so the rebuild can be tested without a provider. */
-export type SummarizerCall = (args: {
-    systemPrompt: string;
-    userPrompt: string;
-}) => Promise<string | null>;
+export type SummaryRequester = (
+    level: SummaryLevel,
+    userPrompt: string
+) => Promise<SummaryResult>;
 
 export interface ChronicleBuildOptions {
     conversationId: string;
@@ -75,7 +72,7 @@ export interface ChronicleBuildOptions {
     characterName: string;
     userName: string;
     plan: { chunkSize: number; totalChunks: number };
-    call: SummarizerCall;
+    summarize: SummaryRequester;
     onProgress?: (message: string) => void;
     signal?: AbortSignal;
 }
@@ -120,8 +117,16 @@ function assertNotAborted(signal?: AbortSignal): void {
 export async function buildChronicleReplacement(
     options: ChronicleBuildOptions
 ): Promise<ChronicleBuildResult> {
-    const { conversationId, messages, characterName, userName, plan, call, onProgress, signal } =
-        options;
+    const {
+        conversationId,
+        messages,
+        characterName,
+        userName,
+        plan,
+        summarize,
+        onProgress,
+        signal,
+    } = options;
     const built: MemorySummary[] = [];
     let failedChunks = 0;
 
@@ -134,14 +139,10 @@ export async function buildChronicleReplacement(
 
         onProgress?.(`Résumé du fragment ${i + 1}/${plan.totalChunks}…`);
 
-        const raw = await call({
-            systemPrompt: SUMMARIZATION_PROMPT_L0,
-            userPrompt: buildL0Prompt(chunk, characterName, userName),
-        });
-        const parsed = raw ? parseSummarizationResponse(raw) : null;
-        if (!parsed) {
+        const res = await summarize(0, buildL0Prompt(chunk, characterName, userName));
+        if (res.status !== 'ok') {
             failedChunks++;
-            console.warn(`[ChronicleRebuild] Chunk ${i + 1}: no usable summary`);
+            console.warn(`[ChronicleRebuild] Chunk ${i + 1}: ${res.status}`);
             continue;
         }
 
@@ -150,8 +151,8 @@ export async function buildChronicleReplacement(
             newSummary(
                 conversationId,
                 0,
-                parsed.summary,
-                parsed.keyFacts,
+                res.summary,
+                res.keyFacts,
                 range,
                 [],
                 summaryAnchor(messages, range)
@@ -162,7 +163,6 @@ export async function buildChronicleReplacement(
     // ---- L1 / L2: roll-ups, read from the in-memory list rather than from the database ----
     for (const level of [1, 2] as const) {
         const pick = level === 1 ? getL0SummariesForL1 : getL1SummariesForL2;
-        const systemPrompt = level === 1 ? SUMMARIZATION_PROMPT_L1 : SUMMARIZATION_PROMPT_L2;
         const buildPrompt = level === 1 ? buildL1Prompt : buildL2Prompt;
 
         onProgress?.(level === 1 ? 'Création des sections…' : 'Création des arcs…');
@@ -172,14 +172,10 @@ export async function buildChronicleReplacement(
             const children = pick(built);
             if (!children) break;
 
-            const raw = await call({
-                systemPrompt,
-                userPrompt: buildPrompt(children),
-            });
-            const parsed = raw ? parseSummarizationResponse(raw) : null;
+            const res = await summarize(level, buildPrompt(children));
             // A failed roll-up must stop this level: retrying would pick the same children
             // forever, and there is no partial state to salvage.
-            if (!parsed) break;
+            if (res.status !== 'ok') break;
 
             const lastChild = [...children]
                 .sort((a, b) => a.messageRange[1] - b.messageRange[1])
@@ -188,8 +184,8 @@ export async function buildChronicleReplacement(
                 newSummary(
                     conversationId,
                     level,
-                    parsed.summary,
-                    parsed.keyFacts,
+                    res.summary,
+                    res.keyFacts,
                     [
                         Math.min(...children.map((s) => s.messageRange[0])),
                         Math.max(...children.map((s) => s.messageRange[1])),

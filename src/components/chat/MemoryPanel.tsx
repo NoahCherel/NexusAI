@@ -310,16 +310,8 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
         if (regeneratingSummaryId || summary.level === 0) return;
         setRegeneratingSummaryId(summary.id);
         try {
-            const {
-                buildL1Prompt,
-                buildL2Prompt,
-                parseSummarizationResponse,
-                SUMMARY_MAX_TOKENS,
-                SUMMARY_TIMEOUT_MS,
-                SUMMARIZATION_PROMPT_L1,
-                SUMMARIZATION_PROMPT_L2,
-            } = await import('@/lib/ai/hierarchical-summarizer');
-            const { backgroundAICall } = await import('@/lib/ai/background-ai');
+            const { buildL1Prompt, buildL2Prompt, requestSummary } =
+                await import('@/lib/ai/hierarchical-summarizer');
             const { saveSummary } = await import('@/lib/db');
 
             const children = summaries.filter((s) => summary.childIds.includes(s.id));
@@ -332,23 +324,17 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
             }
 
             const isArc = summary.level === 2;
-            const result = await backgroundAICall({
-                systemPrompt: isArc ? SUMMARIZATION_PROMPT_L2 : SUMMARIZATION_PROMPT_L1,
-                userPrompt: isArc ? buildL2Prompt(children) : buildL1Prompt(children),
-                temperature: 0.3,
-                maxTokens: SUMMARY_MAX_TOKENS,
-                timeoutMs: SUMMARY_TIMEOUT_MS,
-                thinkTagStrategy: 'strict-remove-blocks',
-                backgroundModel: useSettingsStore.getState().backgroundModel,
-            });
-            if (!result) {
+            const res = await requestSummary(
+                summary.level,
+                isArc ? buildL2Prompt(children) : buildL1Prompt(children),
+                { backgroundModel: useSettingsStore.getState().backgroundModel }
+            );
+            if (res.status === 'unavailable') {
                 setReindexProgress('Régénération échouée : aucune réponse du modèle de fond.');
                 setTimeout(() => setReindexProgress(''), 5000);
                 return;
             }
-
-            const parsed = parseSummarizationResponse(result.content);
-            if (!parsed) {
+            if (res.status === 'unparseable') {
                 setReindexProgress(
                     'Régénération échouée : le modèle n’a renvoyé aucun résumé exploitable.'
                 );
@@ -360,8 +346,8 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
             // otherwise a re-index would spare something the user never wrote.
             const updated: MemorySummary = {
                 ...summary,
-                content: parsed.summary,
-                keyFacts: parsed.keyFacts,
+                content: res.summary,
+                keyFacts: res.keyFacts,
                 isManuallyEdited: false,
                 editedAt: undefined,
             };
@@ -396,11 +382,13 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
             const { apiKeys, backgroundModel } = useSettingsStore.getState();
             const orConfig = apiKeys.find((k) => k.provider === 'openrouter');
             const nanoConfig = apiKeys.find((k) => k.provider === 'nanogpt');
-            const apiKey = orConfig ? (await decryptApiKey(orConfig.encryptedKey)) || '' : '';
+            const hasOrKey = orConfig
+                ? Boolean(await decryptApiKey(orConfig.encryptedKey))
+                : false;
             const hasNanoKey = nanoConfig
                 ? Boolean(await decryptApiKey(nanoConfig.encryptedKey))
                 : false;
-            if (!apiKey && !hasNanoKey) {
+            if (!hasOrKey && !hasNanoKey) {
                 setReindexProgress('Erreur : aucune clé API trouvée.');
                 return;
             }
@@ -410,9 +398,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                 chronicleRevision,
                 replaceSummariesForConversation,
             } = await import('@/lib/db');
-            const { backgroundAICall } = await import('@/lib/ai/background-ai');
-            const { SUMMARY_MAX_TOKENS, SUMMARY_TIMEOUT_MS } =
-                await import('@/lib/ai/hierarchical-summarizer');
+            const { requestSummary } = await import('@/lib/ai/hierarchical-summarizer');
 
             const userName = getConversationPersona(activeConversationId).persona?.name || 'You';
 
@@ -431,19 +417,8 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                 userName,
                 plan,
                 onProgress: setReindexProgress,
-                call: async ({ systemPrompt, userPrompt }) => {
-                    const result = await backgroundAICall({
-                        systemPrompt,
-                        userPrompt,
-                        apiKey: apiKey || undefined,
-                        temperature: 0.3,
-                        maxTokens: SUMMARY_MAX_TOKENS,
-                        timeoutMs: SUMMARY_TIMEOUT_MS,
-                        thinkTagStrategy: 'strict-remove-blocks',
-                        backgroundModel,
-                    });
-                    return result?.content ?? null;
-                },
+                summarize: (level, userPrompt) =>
+                    requestSummary(level, userPrompt, { backgroundModel }),
             });
 
             if (summaries.length === 0) {
