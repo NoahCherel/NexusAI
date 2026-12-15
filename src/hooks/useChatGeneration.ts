@@ -579,7 +579,19 @@ export function useChatGeneration({
                                       )
                                   )
                                 : 0,
-                            messages.map((m) => m.id)
+                            messages.map((m) => m.id),
+                            {
+                                scanText: history
+                                    .slice(-4)
+                                    .map((m) => m.content)
+                                    .join('\n'),
+                                excludeNames: [
+                                    character.name,
+                                    character.displayName ?? '',
+                                    activePersona?.name ?? '',
+                                    ...(canonOptions.canonDossiers ?? []).map((d) => d.character),
+                                ].filter(Boolean),
+                            }
                         );
                         capturedChronicle = chronicle;
                         return chronicle;

@@ -8,7 +8,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { getSummariesByConversation } from '@/lib/db';
-import { buildChronicle } from '@/lib/ai/hierarchical-summarizer';
+import { buildChronicle, selectRecallFacts } from '@/lib/ai/hierarchical-summarizer';
 
 const mockedGet = vi.mocked(getSummariesByConversation);
 
@@ -227,5 +227,122 @@ describe('buildChronicle', () => {
         expect(tight.text).toContain('ARC-OLD');
         expect(countTokens(tight.text)).toBeLessThanOrEqual(tightBudget);
         expect(tight.text).not.toContain('Open threads:');
+    });
+
+    it('recall picks facts whose names appear in the scene', async () => {
+        const oldL0 = summary(0, [0, 10], prose('OLD-L0', 60), {
+            keyFacts: [
+                'Itachi a remis la bague à Sasuke près du sanctuaire.',
+                'Un marchand anonyme a vendu du pain.',
+            ],
+        });
+        const oldL1 = summary(1, [0, 50], prose('OLD-L1', 100), {
+            keyFacts: [
+                // Duplicate of L0 fact (must be deduplicated)
+                'Itachi a remis la bague à Sasuke près du sanctuaire.',
+                'Orochimaru a scellé le parchemin à Konoha.',
+            ],
+        });
+        const newerL0 = summary(0, [50, 60], prose('NEW-L0', 60), {
+            keyFacts: ['Sasuke a juré de retrouver Itachi à Konoha.'],
+        });
+
+        const picked = selectRecallFacts([oldL0, oldL1, newerL0], {
+            scanText: 'En arrivant à Konoha, elle évoqua Itachi et Sasuke.',
+            excludeNames: [],
+            evictedMessageCount: 100,
+            budgetTokens: 300,
+        });
+
+        // Deduplicated: 3 unique matching facts, ranked by hit count (3 hits > 2 hits) then recency.
+        expect(picked).toHaveLength(3);
+        expect(picked[0]).toBe('Sasuke a juré de retrouver Itachi à Konoha.');
+        expect(picked).toContain('Itachi a remis la bague à Sasuke près du sanctuaire.');
+        expect(picked).toContain('Orochimaru a scellé le parchemin à Konoha.');
+
+        // End-to-end through buildChronicle
+        mockedGet.mockResolvedValue([oldL0, oldL1, newerL0]);
+        const r = await buildChronicle('conv-1', 5000, 100, undefined, {
+            scanText: 'En arrivant à Konoha, elle évoqua Itachi et Sasuke.',
+            excludeNames: [],
+        });
+        expect(r.text).toContain('[RECALL — older facts tied to this scene]');
+        expect(r.text).toContain('Sasuke a juré de retrouver Itachi à Konoha.');
+        expect(r.stats.recalledFacts).toBe(3);
+    });
+
+    it('recall ignores always-present names', () => {
+        const s = summary(0, [0, 10], prose('L0', 60), {
+            keyFacts: ['Rukia a parlé à Noah sur le toit.', 'Byakuya a confisqué le médaillon.'],
+        });
+
+        const picked = selectRecallFacts([s], {
+            scanText: 'Rukia et Noah mentionnent Byakuya.',
+            excludeNames: ['Rukia Kuchiki', 'Noah'],
+            evictedMessageCount: 50,
+            budgetTokens: 300,
+        });
+
+        expect(picked).toEqual(['Byakuya a confisqué le médaillon.']);
+    });
+
+    it('recall skips facts still in the verbatim window', () => {
+        const evicted = summary(0, [0, 10], prose('EVICTED', 60), {
+            keyFacts: ['Jiraiya a laissé un indice à Tsunade.'],
+        });
+        const straddling = summary(1, [0, 50], prose('STRADDLING', 100), {
+            keyFacts: ['Jiraiya a révélé le code secret.'],
+        });
+        const live = summary(0, [20, 30], prose('LIVE', 60), {
+            keyFacts: ['Jiraiya arrive dans la taverne.'],
+        });
+
+        const picked = selectRecallFacts([evicted, straddling, live], {
+            scanText: 'Où est passé Jiraiya ?',
+            excludeNames: [],
+            evictedMessageCount: 20,
+            budgetTokens: 300,
+        });
+
+        // Only messageRange[1] <= 20 is eligible; straddling ([0,50]) and live ([20,30]) are skipped.
+        expect(picked).toEqual(['Jiraiya a laissé un indice à Tsunade.']);
+    });
+
+    it('recall respects its budget', async () => {
+        const longFact = (i: number) =>
+            `Fait ${i} : Sasuke a découvert un passage souterrain secret sous le temple de Konoha où reposait l'épée ancienne scellée par les fondateurs.`;
+        const summaries = Array.from({ length: 15 }, (_, i) =>
+            summary(0, [i * 10, (i + 1) * 10], prose(`FRAG-${i}`, 60), {
+                keyFacts: [longFact(i)],
+            })
+        );
+
+        const direct = selectRecallFacts(summaries, {
+            scanText: 'Nous parlons de Sasuke et Konoha.',
+            excludeNames: [],
+            evictedMessageCount: 200,
+            budgetTokens: 80,
+        });
+        expect(direct.length).toBeGreaterThan(0);
+        expect(direct.length).toBeLessThan(15);
+        expect(countTokens(direct.map((f) => `- ${f}`).join('\n'))).toBeLessThanOrEqual(80);
+
+        // End-to-end: recall takes at most min(300, floor(budget * 0.15)), total stays <= budget.
+        mockedGet.mockResolvedValue([
+            summary(2, [0, 150], prose('ARC-1', 250), { id: 'arc-1' }),
+            ...summaries,
+        ]);
+        const budget = 1000;
+        const r = await buildChronicle('conv-1', budget, 200, undefined, {
+            scanText: 'Nous parlons de Sasuke et Konoha.',
+            excludeNames: [],
+        });
+        expect(countTokens(r.text)).toBeLessThanOrEqual(budget);
+        expect(r.stats.recalledFacts).toBeGreaterThan(0);
+        const recallIdx = r.text.indexOf('[RECALL — older facts tied to this scene]');
+        expect(recallIdx).toBeGreaterThan(-1);
+        expect(countTokens(r.text.slice(recallIdx))).toBeLessThanOrEqual(
+            Math.min(300, Math.floor(budget * 0.15))
+        );
     });
 });

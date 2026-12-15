@@ -130,14 +130,30 @@ export async function buildRetrievalStack(
                   history.findIndex((m) => m.id === conversation.historyCutMessageId)
               )
             : 0;
+        const recall = {
+            scanText: history
+                .slice(-4)
+                .map((m) => m.content)
+                .join('\n'),
+            excludeNames: [
+                character.name,
+                character.displayName ?? '',
+                personaName ?? '',
+                ...(canonOptions.canonDossiers ?? []).map((d) => d.character),
+            ].filter(Boolean),
+        };
         let memo: Promise<ChronicleResult> | null = null;
         chronicle = (budget) => {
-            memo ??= buildChronicle(conversation.id, budget, evicted, activeBranchMessageIds).catch(
-                (error) => {
-                    console.warn('[RetrievalStack] Chronicle failed:', error);
-                    return EMPTY_CHRONICLE;
-                }
-            );
+            memo ??= buildChronicle(
+                conversation.id,
+                budget,
+                evicted,
+                activeBranchMessageIds,
+                recall
+            ).catch((error) => {
+                console.warn('[RetrievalStack] Chronicle failed:', error);
+                return EMPTY_CHRONICLE;
+            });
             return memo;
         };
     }

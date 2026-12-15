@@ -18,6 +18,7 @@ import type { Message } from '@/types/chat';
 import { saveSummary, getSummariesByConversation } from '@/lib/db';
 import { countTokens } from '@/lib/tokenizer';
 import { backgroundAICall } from './background-ai';
+import { foldText, nameTerms, textHasKey } from './lexical-match';
 import { fitRankedBlock } from './rag-budget';
 
 // Configuration
@@ -462,6 +463,8 @@ export interface ChronicleStats {
      * chunks are gone. Non-zero means the summary pipeline is behind, or was off.
      */
     uncoveredEvictedMessages: number;
+    /** Number of older keyFacts recalled into the `[RECALL]` block. */
+    recalledFacts: number;
 }
 
 export interface ChronicleResult {
@@ -476,6 +479,7 @@ const EMPTY_STATS: ChronicleStats = {
     omittedArcs: 0,
     omittedSections: 0,
     uncoveredEvictedMessages: 0,
+    recalledFacts: 0,
 };
 
 /** A Chronicle that says nothing — for callers that need a value before retrieval runs. */
@@ -493,6 +497,80 @@ The most recent messages appear in full in the conversation above.]`;
 
 const OMITTED_SECTION_LINE = '(this period is covered by the Arc above)';
 const STILL_LIVE_MARKER = ' (the end of this period also appears in full above)';
+const RECALL_HEADER = '[RECALL — older facts tied to this scene]';
+
+/**
+ * Select older keyFacts from evicted summaries whose proper-noun terms appear in the recent
+ * scene (`scanText`), ignoring always-present character/persona names (`excludeNames`).
+ * Deduplicates by folded text, ranks by number of matched terms then recency, and fills up
+ * to `budgetTokens`.
+ */
+export function selectRecallFacts(
+    summaries: MemorySummary[],
+    p: {
+        scanText: string;
+        excludeNames: string[];
+        evictedMessageCount: number;
+        budgetTokens: number;
+    }
+): string[] {
+    if (p.budgetTokens <= 0 || p.evictedMessageCount <= 0) return [];
+    const foldedScan = foldText(p.scanText);
+    if (!foldedScan) return [];
+
+    const excludeSet = new Set<string>();
+    for (const raw of p.excludeNames) {
+        const folded = foldText(raw);
+        if (!folded) continue;
+        excludeSet.add(folded);
+        for (const word of folded.split(' ')) {
+            if (word.length >= 2) excludeSet.add(word);
+        }
+    }
+
+    // Newest summaries first so deduplicated facts inherit the highest range end.
+    const eligible = summaries
+        .filter((s) => s.messageRange[1] <= p.evictedMessageCount && s.keyFacts?.length > 0)
+        .sort((a, b) => b.messageRange[1] - a.messageRange[1]);
+
+    const seenFacts = new Set<string>();
+    const matched: { fact: string; hits: number; recency: number }[] = [];
+
+    for (const s of eligible) {
+        for (const rawFact of s.keyFacts) {
+            if (typeof rawFact !== 'string') continue;
+            const fact = rawFact.trim();
+            if (!fact) continue;
+            const foldedFact = foldText(fact);
+            if (!foldedFact || seenFacts.has(foldedFact)) continue;
+            seenFacts.add(foldedFact);
+
+            const terms = nameTerms(fact).filter((t) => !excludeSet.has(t));
+            if (terms.length === 0) continue;
+
+            let hits = 0;
+            for (const term of terms) {
+                if (textHasKey(foldedScan, term)) hits++;
+            }
+            if (hits > 0) {
+                matched.push({ fact, hits, recency: s.messageRange[1] });
+            }
+        }
+    }
+
+    matched.sort((a, b) => b.hits - a.hits || b.recency - a.recency);
+
+    const selected: string[] = [];
+    for (const candidate of matched) {
+        const next = [...selected, candidate.fact];
+        const rendered = next.map((f) => `- ${f}`).join('\n');
+        if (countTokens(rendered) <= p.budgetTokens) {
+            selected.push(candidate.fact);
+        }
+    }
+
+    return selected;
+}
 
 /** `[0, 50]` → `messages 1-50`. Stored ranges are 0-based with an EXCLUSIVE end. */
 function rangeLabel(range: [number, number]): string {
@@ -534,7 +612,8 @@ export async function buildChronicle(
     conversationId: string,
     budget: number,
     evictedMessageCount?: number,
-    activeBranchMessageIds?: string[]
+    activeBranchMessageIds?: string[],
+    recall?: { scanText: string; excludeNames: string[] }
 ): Promise<ChronicleResult> {
     if (budget <= 0) return { text: '', stats: { ...EMPTY_STATS } };
     if (evictedMessageCount !== undefined && evictedMessageCount <= 0) {
@@ -555,6 +634,35 @@ export async function buildChronicle(
     const uncoveredEvictedMessages =
         evictedMessageCount !== undefined ? Math.max(0, evictedMessageCount - coveredCount) : 0;
 
+    // Recall takes its actual tokens first (capped at min(300, floor(budget * 0.15)));
+    // the Chronicle pyramid then renders within the remaining budget.
+    const recallCap = Math.min(300, Math.floor(budget * 0.15));
+    const recallHeaderTokens = countTokens(`${RECALL_HEADER}\n`);
+    let recalledFacts: string[] = [];
+    let recallBlock = '';
+    let recallTokens = 0;
+    if (recall && recallCap > recallHeaderTokens) {
+        recalledFacts = selectRecallFacts(summaries, {
+            scanText: recall.scanText,
+            excludeNames: recall.excludeNames,
+            evictedMessageCount: evictedMessageCount ?? Number.MAX_SAFE_INTEGER,
+            budgetTokens: recallCap - recallHeaderTokens,
+        });
+        while (recalledFacts.length > 0) {
+            const candidate = `${RECALL_HEADER}\n${recalledFacts.map((f) => `- ${f}`).join('\n')}`;
+            const candidateTokens = countTokens(candidate);
+            const joinedTokens = countTokens(`\n\n${candidate}`);
+            if (candidateTokens <= recallCap && joinedTokens <= budget) {
+                recallBlock = candidate;
+                recallTokens = joinedTokens;
+                break;
+            }
+            recalledFacts.pop();
+        }
+    }
+
+    const chronicleBudget = Math.max(0, budget - recallTokens);
+
     if (evictedMessageCount !== undefined) {
         summaries = summaries.filter((s) =>
             s.level === 0
@@ -567,7 +675,13 @@ export async function buildChronicle(
     }
 
     const stats: ChronicleStats = { ...EMPTY_STATS, uncoveredEvictedMessages };
-    if (summaries.length === 0) return { text: '', stats };
+    if (summaries.length === 0) {
+        if (recallBlock && countTokens(recallBlock) <= budget) {
+            stats.recalledFacts = recalledFacts.length;
+            return { text: recallBlock, stats };
+        }
+        return { text: '', stats };
+    }
 
     const byRange = (a: MemorySummary, b: MemorySummary) => a.messageRange[0] - b.messageRange[0];
     const arcs = summaries.filter((s) => s.level === 2).sort(byRange);
@@ -602,8 +716,14 @@ export async function buildChronicle(
         (f) => !sections.some((s) => covers(s.messageRange, f.messageRange))
     );
 
-    let remaining = budget - countTokens(CHRONICLE_PREAMBLE);
-    if (remaining <= 0) return { text: '', stats };
+    let remaining = chronicleBudget - countTokens(CHRONICLE_PREAMBLE);
+    if (remaining <= 0) {
+        if (recallBlock && countTokens(recallBlock) <= budget) {
+            stats.recalledFacts = recalledFacts.length;
+            return { text: recallBlock, stats };
+        }
+        return { text: '', stats };
+    }
 
     // 1. Bridging fragments, newest first, then back into chronological order.
     let keptFragments: MemorySummary[] = [];
@@ -612,7 +732,7 @@ export async function buildChronicle(
             [...bridging].reverse(),
             (f) => f.content,
             '',
-            Math.min(remaining, Math.floor(budget * 0.4)),
+            Math.min(remaining, Math.floor(chronicleBudget * 0.4)),
             { separator: '\n\n' }
         );
         if (fitted) {
@@ -678,28 +798,45 @@ export async function buildChronicle(
     // Verify against the REAL token count and shed the oldest Section until it fits: the
     // per-entry estimate can undershoot once everything is joined together.
     let text = assemble(keptSectionIds, keptFragments, includeThreads);
-    while (countTokens(text) > budget && keptSectionIds.size > 0) {
+    while (countTokens(text) > chronicleBudget && keptSectionIds.size > 0) {
         const oldest = sections.find((s) => keptSectionIds.has(s.id))!;
         keptSectionIds = new Set([...keptSectionIds].filter((id) => id !== oldest.id));
         text = assemble(keptSectionIds, keptFragments, includeThreads);
     }
-    if (countTokens(text) > budget && includeThreads) {
+    if (countTokens(text) > chronicleBudget && includeThreads) {
         includeThreads = undefined;
         text = assemble(keptSectionIds, keptFragments, includeThreads);
     }
     // Last resort: the Arcs alone still overflow. Give up the bridging fragments too.
-    if (countTokens(text) > budget && keptFragments.length > 0) {
+    if (countTokens(text) > chronicleBudget && keptFragments.length > 0) {
         keptFragments = [];
         text = assemble(keptSectionIds, keptFragments, includeThreads);
     }
-    if (countTokens(text) > budget) return { text: '', stats };
+    if (countTokens(text) > chronicleBudget) {
+        if (recallBlock && countTokens(recallBlock) <= budget) {
+            stats.recalledFacts = recalledFacts.length;
+            return { text: recallBlock, stats };
+        }
+        return { text: '', stats };
+    }
+
+    let finalText = recallBlock ? `${text}\n\n${recallBlock}` : text;
+    while (recalledFacts.length > 0 && countTokens(finalText) > budget) {
+        recalledFacts.pop();
+        recallBlock =
+            recalledFacts.length > 0
+                ? `${RECALL_HEADER}\n${recalledFacts.map((f) => `- ${f}`).join('\n')}`
+                : '';
+        finalText = recallBlock ? `${text}\n\n${recallBlock}` : text;
+    }
 
     stats.arcs = keptArcIds.size;
     stats.sections = keptSectionIds.size;
     stats.fragments = keptFragments.length;
     stats.omittedArcs = arcs.length - keptArcIds.size;
     stats.omittedSections = sections.length - keptSectionIds.size;
-    return { text, stats };
+    stats.recalledFacts = recalledFacts.length;
+    return { text: finalText, stats };
 }
 
 /** Nest the kept entries under their Arcs. Pure: same inputs → same string. */

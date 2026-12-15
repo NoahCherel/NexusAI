@@ -521,7 +521,21 @@ export default function ChatPage() {
                                         )
                                     )
                                   : 0,
-                              simulatedMessages.map((m) => m.id)
+                              simulatedMessages.map((m) => m.id),
+                              {
+                                  scanText: simulatedMessages
+                                      .slice(-4)
+                                      .map((m) => m.content)
+                                      .join('\n'),
+                                  excludeNames: [
+                                      character.name,
+                                      character.displayName ?? '',
+                                      activePersona?.name ?? '',
+                                      ...(previewCanonOptions.canonDossiers ?? []).map(
+                                          (d) => d.character
+                                      ),
+                                  ].filter(Boolean),
+                              }
                           )
                     : undefined,
             });

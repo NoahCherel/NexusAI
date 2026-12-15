@@ -229,6 +229,7 @@ describe('Chronicle budget vs history starvation', () => {
                         omittedArcs: 0,
                         omittedSections: 0,
                         uncoveredEvictedMessages: 0,
+                        recalledFacts: 0,
                     },
                 };
             },
@@ -263,6 +264,7 @@ describe('Chronicle budget vs history starvation', () => {
                         omittedArcs: 0,
                         omittedSections: 0,
                         uncoveredEvictedMessages: 0,
+                        recalledFacts: 0,
                     },
                 };
             },

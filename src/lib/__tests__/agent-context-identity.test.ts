@@ -98,6 +98,7 @@ const stack: RetrievalStack = {
             omittedArcs: 0,
             omittedSections: 0,
             uncoveredEvictedMessages: 0,
+            recalledFacts: 0,
         },
     }),
 };
