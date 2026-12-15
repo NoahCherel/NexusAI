@@ -184,3 +184,46 @@ describe('degenerate min_p', () => {
         expect(body(0.05).min_p).toBe(0.05);
     });
 });
+
+describe('Mode MJ ensemble block', () => {
+    it('ensemble block carries pressure, threads and the player-first rule', async () => {
+        const { effectivePostHistory } = await build({
+            sceneEnsemble: {
+                roster: ['Rukia', 'Renji'],
+                directions: [
+                    {
+                        name: 'Rukia',
+                        direction: 'Wants to examine the cracked seal before anyone notices.',
+                    },
+                    {
+                        name: 'Renji',
+                        direction: 'Ready to question the patrol if the player stays silent.',
+                    },
+                ],
+                sceneGoal: 'Force a choice before the Squad 6 patrol reaches the bridge.',
+                pressure: 'Lanterns swing closer through the fog at the far end of the bridge.',
+                threads: ['Recover the stolen crest', 'Hide Rukia from Squad 6'],
+                introduce: 'Kisuke Urahara',
+                userName: 'Noah',
+            },
+        });
+
+        const block = effectivePostHistory ?? '';
+        expect(block).toContain(
+            "The player's latest action comes first: make the world and the characters react to it; adapt or drop the directions below when they no longer fit. Never act, speak or decide for Noah."
+        );
+        expect(block).toContain(
+            "World pressure (use it if the player's action leaves room): Lanterns swing closer through the fog at the far end of the bridge."
+        );
+        expect(block).toContain(
+            'Open threads to keep alive: Recover the stolen crest; Hide Rukia from Squad 6'
+        );
+        expect(block).toContain('May enter the scene now: Kisuke Urahara');
+        expect(block).toContain(
+            '- Rukia: Wants to examine the cracked seal before anyone notices.'
+        );
+        expect(block).toContain(
+            '- Renji: Ready to question the patrol if the player stays silent.'
+        );
+    });
+});

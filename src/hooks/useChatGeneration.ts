@@ -28,6 +28,7 @@ import {
     JOURNAL_CONSOLIDATE_THRESHOLD,
 } from '@/lib/lorebook-extractor';
 import { directorDecide, applySceneChange } from '@/lib/ai/scene-orchestrator';
+import { freshPlan, planToEnsemble, resolveUnifiedDecision } from '@/lib/ai/gm-plan';
 import { NANOGPT_USAGE_REFRESH_EVENT } from '@/lib/ai/nanogpt-usage';
 import { countTokens } from '@/lib/tokenizer';
 import { extractUsageSentinel } from '@/lib/ai/usage-sentinel';
@@ -852,74 +853,92 @@ export function useChatGeneration({
 
         setIsSceneRunning(true);
         try {
-            // 1. Director decision (never on the paid RP model). It reads the same context
-            // the speakers will: one retrieval stack for the beat, planned window replayed
-            // by every turn. Without a background route it falls back to its old digest.
             const classicPreset = getActivePreset();
             const classicSettings = useSettingsStore.getState();
             const beatRetrievalKey = crypto.randomUUID();
-            const classicStack = await buildRetrievalStack({
-                character,
-                conversation: conv,
-                history: beatHistory,
-                activeBranchMessageIds: messages.map((m) => m.id),
-                personaName: activePersona?.name,
-                preset: classicPreset,
-                lorebook: activeLorebook,
-                enableHierarchicalSummaries: classicSettings.enableHierarchicalSummaries,
-                persistSticky: true,
-            });
-            sceneRetrievalCacheRef.current = {
-                key: beatRetrievalKey,
-                ...classicStack,
-            };
-            const classicRoute = await resolveBackgroundRoute().catch(() => null);
+            const isUnified = (conv.sceneStyle ?? 'turns') === 'unified';
+
             let classicWindow: { startMessageId: string } | undefined;
-            const decision = await directorDecide({
-                roster,
-                userName,
-                recentMessages: beatHistory,
-                relationships: conv.relationships,
-                arcPosition: conv.arc?.currentPosition,
-                maxSpeakers: classicSettings.maxSceneSpeakers,
-                context: classicRoute
-                    ? {
-                          route: classicRoute,
-                          sampler: buildSamplerParams(classicPreset, classicSettings),
-                          buildPayload: async (contract) => {
-                              const payload = await buildAgentPayload({
-                                  stack: classicStack,
-                                  character,
-                                  conversation: conv,
-                                  history: beatHistory,
-                                  preset: classicPreset,
-                                  engine: getActiveEngine(),
-                                  persona: activePersona,
-                                  provider: activeProvider,
-                                  learnedBanList: getActiveBranchBanList(conv.id),
-                                  agentContract: contract,
-                                  frozenWindow: classicWindow,
-                              });
-                              classicWindow ??= payload.windowStartMessageId
-                                  ? { startMessageId: payload.windowStartMessageId }
-                                  : undefined;
-                              return payload;
-                          },
-                      }
-                    : undefined,
-            });
-            if (stopRequestedRef.current) return;
+            const runSyncDirector = async () => {
+                const classicStack = await buildRetrievalStack({
+                    character,
+                    conversation: conv,
+                    history: beatHistory,
+                    activeBranchMessageIds: messages.map((m) => m.id),
+                    personaName: activePersona?.name,
+                    preset: classicPreset,
+                    lorebook: activeLorebook,
+                    enableHierarchicalSummaries: classicSettings.enableHierarchicalSummaries,
+                    persistSticky: true,
+                });
+                sceneRetrievalCacheRef.current = {
+                    key: beatRetrievalKey,
+                    ...classicStack,
+                };
+                const classicRoute = await resolveBackgroundRoute().catch(() => null);
+                return directorDecide({
+                    roster,
+                    userName,
+                    recentMessages: beatHistory,
+                    relationships: conv.relationships,
+                    arcPosition: conv.arc?.currentPosition,
+                    maxSpeakers: classicSettings.maxSceneSpeakers,
+                    context: classicRoute
+                        ? {
+                              route: classicRoute,
+                              sampler: buildSamplerParams(classicPreset, classicSettings),
+                              buildPayload: async (contract) => {
+                                  const payload = await buildAgentPayload({
+                                      stack: classicStack,
+                                      character,
+                                      conversation: conv,
+                                      history: beatHistory,
+                                      preset: classicPreset,
+                                      engine: getActiveEngine(),
+                                      persona: activePersona,
+                                      provider: activeProvider,
+                                      learnedBanList: getActiveBranchBanList(conv.id),
+                                      agentContract: contract,
+                                      frozenWindow: classicWindow,
+                                  });
+                                  classicWindow ??= payload.windowStartMessageId
+                                      ? { startMessageId: payload.windowStartMessageId }
+                                      : undefined;
+                                  return payload;
+                              },
+                          }
+                        : undefined,
+                });
+            };
 
-            // 2. Roster enter/exit.
-            const newRoster = applySceneChange(roster, decision.sceneChange);
-            if (newRoster.join('|') !== roster.join('|')) {
-                useChatStore.getState().setSceneRoster(activeConversationId, newRoster);
-            }
+            // 'unified' style (Mode MJ): use the pre-computed background GM plan when fresh
+            // (zero Director wait — same speed as normal chat), else fall back silently to
+            // the synchronous Director.
+            if (isUnified) {
+                const lastAssistantId = [...beatHistory]
+                    .reverse()
+                    .find((m) => m.role === 'assistant')?.id;
+                const plan = freshPlan(conv.gmPlan, lastAssistantId);
+                let usedFallbackCache = false;
+                const decision = await resolveUnifiedDecision(
+                    plan,
+                    async () => {
+                        usedFallbackCache = true;
+                        return runSyncDirector();
+                    },
+                    classicSettings.maxSceneSpeakers
+                );
+                if (stopRequestedRef.current) return;
 
-            // 'unified' style: ONE RP call writes the whole directed beat as a single
-            // message (narration woven in — no separate narrator bubble, no per-speaker
-            // turns). Cheaper than turn-by-turn; regen redoes the whole beat.
-            if ((conv.sceneStyle ?? 'turns') === 'unified') {
+                const newRoster = applySceneChange(roster, decision.sceneChange);
+                if (newRoster.join('|') !== roster.join('|')) {
+                    useChatStore.getState().setSceneRoster(activeConversationId, newRoster);
+                }
+
+                const ensembleFromPlan = plan
+                    ? planToEnsemble(plan, classicSettings.maxSceneSpeakers)
+                    : null;
+
                 await triggerAiReponse(withSpeakerPrefixes(beatHistory), {
                     // Attribution: the unified beat is a directed SCENE, not the main
                     // character speaking — labeled 'Scène' (narrator styling).
@@ -929,15 +948,32 @@ export function useChatGeneration({
                         directions: decision.speakers,
                         sceneGoal: decision.sceneGoal,
                         narrationHint: decision.narration,
+                        ...(ensembleFromPlan
+                            ? {
+                                  pressure: ensembleFromPlan.pressure,
+                                  threads: ensembleFromPlan.threads,
+                                  introduce: ensembleFromPlan.introduce,
+                              }
+                            : {}),
                         userName,
                     },
                     skipBeatAnalyses: false,
                     // The unified beat is attributed to the narrator, so name the characters
-                    // the Director actually put in it for the relationship analyst.
+                    // the Director/GM actually put in it for the relationship analyst.
                     beatSpeakers: decision.speakers.map((s) => s.name),
-                    retrievalCacheKey: beatRetrievalKey,
+                    ...(usedFallbackCache ? { retrievalCacheKey: beatRetrievalKey } : {}),
                 });
                 return;
+            }
+
+            // 1. Classic 'turns' mode: Director decision (never on the paid RP model).
+            const decision = await runSyncDirector();
+            if (stopRequestedRef.current) return;
+
+            // 2. Roster enter/exit.
+            const newRoster = applySceneChange(roster, decision.sceneChange);
+            if (newRoster.join('|') !== roster.join('|')) {
+                useChatStore.getState().setSceneRoster(activeConversationId, newRoster);
             }
 
             // 3. Narration (already written by the Director — no extra LLM call).

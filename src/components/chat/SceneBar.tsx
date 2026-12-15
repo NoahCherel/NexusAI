@@ -127,9 +127,9 @@ export function SceneBar({
                                     ? 'bg-primary/15 text-primary'
                                     : 'text-muted-foreground hover:text-foreground'
                             }`}
-                            title="Un seul message fluide qui entrelace narration et répliques (moins cher)"
+                            title="Un seul passage, mis en scène par le MJ, aussi rapide qu'une réponse normale"
                         >
-                            Unifiée
+                            MJ
                         </button>
                     </div>
 

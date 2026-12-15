@@ -117,6 +117,12 @@ export interface BuildConversationPayloadParams {
         sceneGoal?: string;
         /** Narration hint from the Director, to weave into the passage (not verbatim). */
         narrationHint?: string;
+        /** Next world pressure / event if the player's action leaves room (GM Mode). */
+        pressure?: string;
+        /** Active open threads to keep alive (GM Mode). */
+        threads?: string[];
+        /** Canonical character due to enter the scene naturally (GM Mode). */
+        introduce?: string;
         userName?: string;
     };
     /**
@@ -406,23 +412,32 @@ export async function buildConversationPayload(
     const continueBlock = params.continueFromAssistant
         ? `[CONTINUE — Your previous message above is INCOMPLETE. Continue it from exactly where it stops, mid-flow. Do not repeat any earlier text, do not summarize, do not start over. Output ONLY the continuation.]`
         : undefined;
-    // Scene Mode 'unified': one generation writes the whole directed beat as a single
-    // flowing passage — narration + on-stage characters interleaved, one distinct voice
-    // each, the player untouched.
+    // Scene Mode 'unified' (Mode MJ): one generation writes the whole directed beat as a
+    // single flowing passage — narration + on-stage characters interleaved, one distinct
+    // voice each, the player's action ALWAYS first and never written for.
     const ensemble = params.sceneEnsemble;
+    const ensembleUser = ensemble?.userName || resolvedUserName;
     const sceneEnsembleBlock = ensemble
         ? [
               `[ENSEMBLE SCENE — Write the next beat as ONE flowing passage: diegetic narration plus the reactions of the on-stage characters, interleaved naturally (action, dialogue, silence). On stage: ${ensemble.roster.join(', ')}.`,
+              `\nThe player's latest action comes first: make the world and the characters react to it; adapt or drop the directions below when they no longer fit. Never act, speak or decide for ${ensembleUser}.`,
               ensemble.sceneGoal ? `\nDramatic goal of this beat: ${ensemble.sceneGoal}` : '',
               ensemble.narrationHint
                   ? `\nScene development to weave in (rephrase, don't quote): ${ensemble.narrationHint}`
                   : '',
+              ensemble.pressure
+                  ? `\nWorld pressure (use it if the player's action leaves room): ${ensemble.pressure}`
+                  : '',
+              ensemble.threads && ensemble.threads.length > 0
+                  ? `\nOpen threads to keep alive: ${ensemble.threads.join('; ')}`
+                  : '',
+              ensemble.introduce ? `\nMay enter the scene now: ${ensemble.introduce}` : '',
               ensemble.directions.length > 0
                   ? `\nStage directions:\n${ensemble.directions
                         .map((d) => `- ${d.name}: ${d.direction || 'react in character'}`)
                         .join('\n')}`
                   : '',
-              `\nEach character keeps their OWN canon voice; a character whose reaction doesn't matter may stay silent. Never write, decide or speak for ${ensemble.userName || 'the player'}. 2 to 5 paragraphs.]`,
+              `\nEach character keeps their OWN canon voice; a character whose reaction doesn't matter may stay silent. Never write, decide or speak for ${ensembleUser}. 2 to 5 paragraphs.]`,
           ].join('')
         : undefined;
 
