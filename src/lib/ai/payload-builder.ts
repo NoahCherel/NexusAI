@@ -129,10 +129,11 @@ export interface BuildConversationPayloadParams {
     /** Replay the window of an earlier build of the same beat (see buildRAGEnhancedPayload). */
     frozenWindow?: { startMessageId: string };
     /**
-     * Optional Chronicle retrieval (long-term memory). Invoked with a budget once the system
-     * prompt size is known. Omit — as impersonation does — to skip memory entirely.
+     * Optional Chronicle retrieval (long-term memory). Invoked with a budget and THIS turn's
+     * decided eviction count once the system prompt and history-window cut are known. Omit —
+     * as impersonation does — to skip memory entirely.
      */
-    retrieveChronicle?: (budget: number) => Promise<ChronicleResult>;
+    retrieveChronicle?: (budget: number, evictedCount?: number) => Promise<ChronicleResult>;
 }
 
 export interface BuildConversationPayloadResult {
@@ -399,68 +400,6 @@ export async function buildConversationPayload(
         contractBlock = buildEnginePostHistory(activeEngine, 'generate', { userName });
     }
 
-    // Chronicle retrieval (optional), budgeted from the now-known system prompt size.
-    // A flat share of the room actually left, so the verbatim history always keeps ~70% of
-    // it. The old formula had a floor expressed against the TOTAL context (15%), which
-    // ignored how much room was really left: a small context plus a big card could starve
-    // the history down to zero messages.
-    let ragSections: ContextSection[] = [];
-    let chronicleStats: ChronicleStats | undefined;
-    if (retrieveChronicle) {
-        const systemTokens = countTokens(systemPrompt);
-        const available = maxContextTokens - systemTokens - maxOutputTokens;
-        const chronicleBudget = Math.max(0, Math.floor(available * 0.3));
-        if (chronicleBudget > 50) {
-            try {
-                const chronicle = await retrieveChronicle(chronicleBudget);
-                chronicleStats = chronicle.stats;
-                if (chronicle.text) {
-                    ragSections = [
-                        {
-                            priority: 1,
-                            content: chronicle.text,
-                            tokens: countTokens(chronicle.text),
-                            label: 'Chronique',
-                            type: 'summary',
-                        },
-                    ];
-                }
-            } catch (err) {
-                console.warn('[Chronicle] Retrieval failed:', err);
-            }
-        }
-    }
-
-    // DYNAMIC zone: everything per-turn, rendered once after the history. Impersonation
-    // stays context-light (no canon/RAG/journal) as before.
-    const dynamicBlock = buildDynamicContextBlock({
-        lorebookEntries: templatePlacesLorebook ? undefined : activeEntries,
-        longTermMemory: templatePlacesMemory ? undefined : longTermMemory,
-        rpJournal: isImpersonation ? undefined : canon.rpJournal,
-        // The journal is keyed by character name, and it used to render ONLY for names with
-        // an injected canon dossier — so the card's own character, who is always on stage and
-        // is exactly who the journal is mostly about, never got theirs. Their names are added
-        // here; a name with no notes renders nothing, so this costs nothing when empty.
-        activeCastNames: Array.from(
-            new Set(
-                [
-                    ...(canon.canonDossiers ?? []).map((d) => d.character),
-                    character.name,
-                    character.displayName,
-                ].filter((name): name is string => !!name)
-            )
-        ),
-        relationshipBlock: canon.relationshipBlock,
-        ragSections,
-        arcPosition: canon.arc?.enabled !== false ? canon.arc?.currentPosition : undefined,
-        arcNextBeat: canon.arc?.enabled !== false ? canon.arc?.nextBeat : undefined,
-        dueToAppear: canon.dueToAppear,
-        storyGuidance,
-        momentumNudge: canon.momentumNudge,
-        // Impersonation must not SEE the prior scratchpad (private AI plans → metagaming).
-        scratchpad: isImpersonation || !scratchpadOn ? undefined : scratchpad,
-    });
-
     // For impersonation the inverted contract must be the FINAL instruction so a
     // contradictory user post-history can't reclaim priority; for generation the engine
     // checklist leads and the user's post-history follows. The dynamic context block always
@@ -519,23 +458,118 @@ export async function buildConversationPayload(
         ? resolvedCardPostHistory.replace(/\{\{original\}\}/gi, presetPostHistory || '')
         : [presetPostHistory, resolvedCardPostHistory].filter(Boolean).join('\n\n') || undefined;
 
-    const effectivePostHistory =
-        (isImpersonation
-            ? [dynamicBlock, presetPostHistory, contractBlock]
-            : [
-                  dynamicBlock,
-                  contractBlock,
-                  mergedPostHistory,
-                  sceneSpeakerBlock,
-                  sceneNarratorBlock,
-                  sceneEnsembleBlock,
-                  agentContractBlock,
-                  continueBlock,
-                  prefillBlock,
-              ]
+    // The journal is keyed by character name, and it used to render ONLY for names with
+    // an injected canon dossier — so the card's own character, who is always on stage and
+    // is exactly who the journal is mostly about, never got theirs. Their names are added
+    // here; a name with no notes renders nothing, so this costs nothing when empty.
+    const activeCastNames = Array.from(
+        new Set(
+            [
+                ...(canon.canonDossiers ?? []).map((d) => d.character),
+                character.name,
+                character.displayName,
+            ].filter((name): name is string => !!name)
         )
-            .filter(Boolean)
-            .join('\n\n') || undefined;
+    );
+
+    const assemblePostHistory = (sections: ContextSection[]): string | undefined => {
+        // DYNAMIC zone: everything per-turn, rendered once after the history. Impersonation
+        // stays context-light (no canon/RAG/journal) as before.
+        const dynamicBlock = buildDynamicContextBlock({
+            lorebookEntries: templatePlacesLorebook ? undefined : activeEntries,
+            longTermMemory: templatePlacesMemory ? undefined : longTermMemory,
+            rpJournal: isImpersonation ? undefined : canon.rpJournal,
+            activeCastNames,
+            relationshipBlock: canon.relationshipBlock,
+            ragSections: sections,
+            arcPosition: canon.arc?.enabled !== false ? canon.arc?.currentPosition : undefined,
+            arcNextBeat: canon.arc?.enabled !== false ? canon.arc?.nextBeat : undefined,
+            dueToAppear: canon.dueToAppear,
+            storyGuidance,
+            momentumNudge: canon.momentumNudge,
+            // Impersonation must not SEE the prior scratchpad (private AI plans → metagaming).
+            scratchpad: isImpersonation || !scratchpadOn ? undefined : scratchpad,
+        });
+
+        return (
+            (isImpersonation
+                ? [dynamicBlock, presetPostHistory, contractBlock]
+                : [
+                      dynamicBlock,
+                      contractBlock,
+                      mergedPostHistory,
+                      sceneSpeakerBlock,
+                      sceneNarratorBlock,
+                      sceneEnsembleBlock,
+                      agentContractBlock,
+                      continueBlock,
+                      prefillBlock,
+                  ]
+            )
+                .filter(Boolean)
+                .join('\n\n') || undefined
+        );
+    };
+
+    const runWindow = (sections: ContextSection[], postHistory: string | undefined) =>
+        buildRAGEnhancedPayload(systemPrompt, sections, projectedHistory, {
+            maxContextTokens,
+            maxOutputTokens,
+            postHistoryInstructions: postHistory,
+            // A second system message after history is not portable across OpenAI-compatible
+            // providers. A final user drafting request is both valid chat structure and explicit.
+            // An agent contract goes the same way: measured on a real replay, a trailing SYSTEM
+            // block after a long roleplay history is ignored by DeepSeek V4, which answers with
+            // the next prose turn instead of the JSON the Director, judge and planner require.
+            postHistoryRole: isImpersonation || params.agentContract ? 'user' : 'system',
+            assistantPrefill,
+            historyCutMessageId: projectedCutMessageId,
+            dynamicReserveTokens: params.dynamicReserveTokens,
+            frozenWindow: params.frozenWindow,
+        });
+
+    // First size the history window so Chronicle receives THIS turn's cut position rather
+    // than lagging one turn behind on the previous `historyCutMessageId`.
+    let ragSections: ContextSection[] = [];
+    let chronicleStats: ChronicleStats | undefined;
+    let effectivePostHistory = assemblePostHistory(ragSections);
+    let windowResult = runWindow(ragSections, effectivePostHistory);
+
+    // Chronicle retrieval (optional), budgeted from the now-known system prompt size.
+    // A flat share of the room actually left, so the verbatim history always keeps ~70% of
+    // it. The old formula had a floor expressed against the TOTAL context (15%), which
+    // ignored how much room was really left: a small context plus a big card could starve
+    // the history down to zero messages.
+    if (retrieveChronicle) {
+        const systemTokens = countTokens(systemPrompt);
+        const available = maxContextTokens - systemTokens - maxOutputTokens;
+        const chronicleBudget = Math.max(0, Math.floor(available * 0.3));
+        if (chronicleBudget > 50) {
+            const cutIdx = windowResult.windowStartMessageId
+                ? history.findIndex((m) => m.id === windowResult.windowStartMessageId)
+                : -1;
+            const evictedCount = cutIdx >= 0 ? cutIdx : windowResult.droppedMessageCount;
+            try {
+                const chronicle = await retrieveChronicle(chronicleBudget, evictedCount);
+                chronicleStats = chronicle.stats;
+                if (chronicle.text) {
+                    ragSections = [
+                        {
+                            priority: 1,
+                            content: chronicle.text,
+                            tokens: countTokens(chronicle.text),
+                            label: 'Chronique',
+                            type: 'summary',
+                        },
+                    ];
+                    effectivePostHistory = assemblePostHistory(ragSections);
+                    windowResult = runWindow(ragSections, effectivePostHistory);
+                }
+            } catch (err) {
+                console.warn('[Chronicle] Retrieval failed:', err);
+            }
+        }
+    }
 
     const {
         messagesPayload,
@@ -547,21 +581,7 @@ export async function buildConversationPayload(
         nextDynamicReserve,
         historyWindow,
         tokenBreakdown,
-    } = buildRAGEnhancedPayload(systemPrompt, ragSections, projectedHistory, {
-        maxContextTokens,
-        maxOutputTokens,
-        postHistoryInstructions: effectivePostHistory,
-        // A second system message after history is not portable across OpenAI-compatible
-        // providers. A final user drafting request is both valid chat structure and explicit.
-        // An agent contract goes the same way: measured on a real replay, a trailing SYSTEM
-        // block after a long roleplay history is ignored by DeepSeek V4, which answers with
-        // the next prose turn instead of the JSON the Director, judge and planner require.
-        postHistoryRole: isImpersonation || params.agentContract ? 'user' : 'system',
-        assistantPrefill,
-        historyCutMessageId: projectedCutMessageId,
-        dynamicReserveTokens: params.dynamicReserveTokens,
-        frozenWindow: params.frozenWindow,
-    });
+    } = windowResult;
 
     return {
         systemPrompt,

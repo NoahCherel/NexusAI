@@ -25,7 +25,7 @@ import type { Conversation, Message } from '@/types/chat';
 import type { APIPreset } from '@/types/preset';
 import type { RPEngine } from '@/types/engine';
 import type { Lorebook } from '@/types/character';
-import { buildCanonOptions } from '@/lib/ai/canon-context';
+import { buildCanonOptions, type CanonPromptOptions } from '@/lib/ai/canon-context';
 import { resolveActiveLorebookEntries } from '@/lib/ai/rag-service';
 import {
     buildChronicle,
@@ -35,18 +35,18 @@ import {
 import {
     buildConversationPayload,
     type BuildConversationPayloadResult,
-    type CanonPayloadOptions,
 } from '@/lib/ai/payload-builder';
 
 export interface RetrievalStack {
-    canonOptions: CanonPayloadOptions;
+    canonOptions: CanonPromptOptions;
     activeEntries: Awaited<ReturnType<typeof resolveActiveLorebookEntries>>;
     /**
-     * Lazy and memoised: the builder hands the budget it computed from the REAL system
-     * prompt, the first call fixes the text, every later call of the beat gets the same
-     * text back whatever budget it passes. Undefined when hierarchical summaries are off.
+     * Lazy and memoised: the builder hands the budget and eviction count computed from the
+     * REAL system prompt and THIS turn's history-window cut; the first call fixes the text,
+     * every later call of the beat gets the same text back whatever arguments it passes.
+     * Undefined when hierarchical summaries are off.
      */
-    chronicle?: (budget: number) => Promise<ChronicleResult>;
+    chronicle?: (budget: number, evictedCount?: number) => Promise<ChronicleResult>;
 }
 
 export interface BuildRetrievalStackParams {
@@ -98,7 +98,7 @@ export async function buildRetrievalStack(
     // mention a term the raw transcript never spells out.
     const canonScanText = [
         ...(canonOptions.canonDossiers ?? []).map(
-            (d) => `${d.character}\n${d.identity}\n${d.backstory}`
+            (d) => `${d.character}\n${d.identity}\n${d.backstory ?? ''}`
         ),
         ...Object.entries(canonOptions.rpJournal ?? {}).flatMap(([name, notes]) => [
             name,
@@ -124,7 +124,7 @@ export async function buildRetrievalStack(
 
     let chronicle: RetrievalStack['chronicle'];
     if (enableHierarchicalSummaries && conversation) {
-        const evicted = conversation.historyCutMessageId
+        const fallbackEvicted = conversation.historyCutMessageId
             ? Math.max(
                   0,
                   history.findIndex((m) => m.id === conversation.historyCutMessageId)
@@ -143,11 +143,11 @@ export async function buildRetrievalStack(
             ].filter(Boolean),
         };
         let memo: Promise<ChronicleResult> | null = null;
-        chronicle = (budget) => {
+        chronicle = (budget, evictedCount) => {
             memo ??= buildChronicle(
                 conversation.id,
                 budget,
-                evicted,
+                evictedCount ?? fallbackEvicted,
                 activeBranchMessageIds,
                 recall
             ).catch((error) => {

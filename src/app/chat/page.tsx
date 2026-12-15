@@ -45,9 +45,8 @@ import {
     notifyError,
     notifyWriteError,
 } from '@/components/ui/api-notification';
-import { resolveActiveLorebookEntries, buildContextPreview } from '@/lib/ai/rag-service';
-import { buildChronicle } from '@/lib/ai/hierarchical-summarizer';
-import { buildCanonOptions } from '@/lib/ai/canon-context';
+import { buildContextPreview } from '@/lib/ai/rag-service';
+import { buildRetrievalStack } from '@/lib/ai/conversation-context';
 import type { ContextSection } from '@/types/rag';
 
 export default function ChatPage() {
@@ -412,30 +411,29 @@ export default function ChatPage() {
                   ]
                 : messages;
 
-            // Keyword-only lorebook scan (same shared resolver as generation, hybrid off).
-            const activeEntries = await resolveActiveLorebookEntries({
-                messages: simulatedMessages,
-                lorebook: activeLorebook,
-                preset: activePreset,
-                characterName: character.name,
-                userPersonaName: activePersona?.name,
-                tokenBudget: activePreset?.lorebookTokenBudget ?? 2000,
-            });
-
             const conv = conversations.find((c) => c.id === activeConversationId);
             const combinedMem = [...(conv?.notes || []), ...(character.longTermMemory || [])];
-            const previewCanonOptions = await buildCanonOptions(
-                character,
-                conv,
-                simulatedMessages,
-                activePersona?.name || 'the player'
-            );
             const maxContextTokens = activePreset?.maxContextTokens ?? 16384;
             const maxOutputTokens = activePreset?.maxOutputTokens ?? 2048;
             const {
                 enableHierarchicalSummaries: previewMemory,
                 enableScratchpad: previewScratchpad,
             } = useSettingsStore.getState();
+
+            // Same shared retrieval stack as generation (with persistSticky: false so the
+            // preview stays strictly read-only).
+            const previewStack = await buildRetrievalStack({
+                character,
+                conversation: conv,
+                history: simulatedMessages as CAMessage[],
+                activeBranchMessageIds: simulatedMessages.map((m) => m.id),
+                personaName: activePersona?.name,
+                preset: activePreset,
+                lorebook: activeLorebook,
+                enableHierarchicalSummaries: previewMemory,
+                persistSticky: false,
+            });
+            const { activeEntries, canonOptions: previewCanonOptions } = previewStack;
 
             const {
                 systemPrompt,
@@ -472,38 +470,9 @@ export default function ChatPage() {
                 // back onto the conversation (no anchor, no reserve).
                 historyCutMessageId: conv?.historyCutMessageId,
                 dynamicReserveTokens: conv?.dynamicReserveTokens,
-                // Mirrors generation exactly — same budget, same eviction gate — so the preview
+                // Mirrors generation exactly — same budget, same eviction cut — so the preview
                 // shows the Chronicle the real call would inject.
-                retrieveChronicle: previewMemory
-                    ? (budget) =>
-                          buildChronicle(
-                              activeConversationId,
-                              budget,
-                              conv?.historyCutMessageId
-                                  ? Math.max(
-                                        0,
-                                        simulatedMessages.findIndex(
-                                            (m) => m.id === conv.historyCutMessageId
-                                        )
-                                    )
-                                  : 0,
-                              simulatedMessages.map((m) => m.id),
-                              {
-                                  scanText: simulatedMessages
-                                      .slice(-4)
-                                      .map((m) => m.content)
-                                      .join('\n'),
-                                  excludeNames: [
-                                      character.name,
-                                      character.displayName ?? '',
-                                      activePersona?.name ?? '',
-                                      ...(previewCanonOptions.canonDossiers ?? []).map(
-                                          (d) => d.character
-                                      ),
-                                  ].filter(Boolean),
-                              }
-                          )
-                    : undefined,
+                retrieveChronicle: previewStack.chronicle,
             });
 
             const previewData = await buildContextPreview({

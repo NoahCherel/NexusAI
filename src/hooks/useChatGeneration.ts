@@ -18,14 +18,8 @@ import { useSettingsStore, useChatStore, useLorebookStore } from '@/stores';
 import { notifyError, useNotificationStore } from '@/components/ui/api-notification';
 import { decryptApiKey } from '@/lib/crypto';
 import { normalizeCoT, splitStreamedReply } from '@/lib/ai/cot-middleware';
-import { buildConversationPayload, type CanonPayloadOptions } from '@/lib/ai/payload-builder';
-import { buildCanonOptions } from '@/lib/ai/canon-context';
+import { buildConversationPayload } from '@/lib/ai/payload-builder';
 import { resolveActiveLorebookEntries } from '@/lib/ai/rag-service';
-import {
-    buildChronicle,
-    EMPTY_CHRONICLE,
-    type ChronicleResult,
-} from '@/lib/ai/hierarchical-summarizer';
 import { extractLorebookEntries, extractRpDevelopments } from '@/lib/lorebook-extractor';
 import { directorDecide, applySceneChange } from '@/lib/ai/scene-orchestrator';
 import { NANOGPT_USAGE_REFRESH_EVENT } from '@/lib/ai/nanogpt-usage';
@@ -45,6 +39,7 @@ import {
     buildRetrievalStack,
     buildSamplerParams,
     withSpeakerPrefixes,
+    type RetrievalStack,
 } from '@/lib/ai/conversation-context';
 
 /** Decrypted key of the ACTIVE provider (null while loading or when none is stored). */
@@ -109,16 +104,10 @@ export function useChatGeneration({
     // a new user message).
     const stopRequestedRef = useRef(false);
     const [isSceneRunning, setIsSceneRunning] = useState(false);
-    // Scene Mode 'turns': the full retrieval stack (canon, hybrid lorebook, Chronicle) barely
-    // changes between the speakers of ONE beat — compute it once on the first turn and
-    // reuse it for the rest of the beat (keyed by beat id).
-    const sceneRetrievalCacheRef = useRef<{
-        key: string;
-        canonOptions: CanonPayloadOptions;
-        activeEntries: Awaited<ReturnType<typeof resolveActiveLorebookEntries>>;
-        /** Memoised: the first build of the beat fixes the text, later builds reuse it. */
-        chronicle: (budget: number) => Promise<ChronicleResult>;
-    } | null>(null);
+    // Scene Mode ('turns' and 'unified'): the full retrieval stack (canon, lorebook,
+    // Chronicle) barely changes between the Director and the writers of ONE beat — compute
+    // it once and reuse it for the rest of the beat (keyed by beat id).
+    const sceneRetrievalCacheRef = useRef<({ key: string } & RetrievalStack) | null>(null);
 
     const { id: activePersonaId } = useConversationPersona();
     const {
@@ -365,64 +354,40 @@ export function useChatGeneration({
         const activePersona = personas.find((p) => p.id === activePersonaId);
         const activeEngine = getActiveEngine();
 
-        // 1. Canon Codex first (immutable identity + Arc + momentum + relationships): its
-        // injected text also feeds the lorebook keyword scan below, so entries fire on
-        // canon/journal facts, not just recent messages.
-        // persistSticky: generation updates the sticky-cast window (previews never mutate).
         const currentConv = conversations.find((c) => c.id === activeConversationId);
         const combinedMemory = [...(currentConv?.notes || []), ...(character.longTermMemory || [])];
-        // Scene-beat retrieval reuse: only the Director's directions change between the
-        // speakers of one beat — canon/lorebook/RAG barely do. Hit = skip the whole stack.
+        const { enableHierarchicalSummaries, enableScratchpad } = useSettingsStore.getState();
+
+        // Single shared retrieval stack (canon, lorebook, memoised Chronicle). On a Scene
+        // Mode beat, reuse the stack computed for the Director / first turn.
         const retrievalCache =
             options.retrievalCacheKey &&
             sceneRetrievalCacheRef.current?.key === options.retrievalCacheKey
                 ? sceneRetrievalCacheRef.current
                 : null;
-        const canonOptions =
-            retrievalCache?.canonOptions ??
-            (await buildCanonOptions(
+        const retrievalStack =
+            retrievalCache ??
+            (await buildRetrievalStack({
                 character,
-                currentConv,
+                conversation: currentConv,
                 history,
-                activePersona?.name || 'the player',
-                { persistSticky: true }
-            ));
-        const canonScanText = [
-            ...(canonOptions.canonDossiers ?? []).map(
-                (d) => `${d.character}\n${d.identity}\n${d.backstory ?? ''}`
-            ),
-            ...Object.entries(canonOptions.rpJournal ?? {}).flatMap(([name, notes]) => [
-                name,
-                ...notes,
-            ]),
-            canonOptions.relationshipBlock ?? '',
-        ]
-            .filter(Boolean)
-            .join('\n');
-
-        // 2. Active lorebook entries — single shared resolver (hybrid: keyword + semantic).
-        const lastUserMsg = history[history.length - 1]?.content || '';
-        const activeEntries =
-            retrievalCache?.activeEntries ??
-            (await resolveActiveLorebookEntries({
-                messages: history,
-                lorebook: activeLorebook,
+                activeBranchMessageIds: messages.map((m) => m.id),
+                personaName: activePersona?.name,
                 preset: activePreset,
-                characterName: character.name,
-                userPersonaName: activePersona?.name,
-                hybrid: true,
-                queryText: lastUserMsg,
-                tokenBudget: activePreset?.lorebookTokenBudget ?? 2000,
-                extraScanText: canonScanText || undefined,
+                lorebook: activeLorebook,
+                enableHierarchicalSummaries,
+                persistSticky: true,
             }));
+        if (options.retrievalCacheKey && !retrievalCache) {
+            sceneRetrievalCacheRef.current = {
+                key: options.retrievalCacheKey,
+                ...retrievalStack,
+            };
+        }
 
-        const { enableHierarchicalSummaries, enableScratchpad } = useSettingsStore.getState();
+        const { canonOptions, activeEntries } = retrievalStack;
         const maxContextTokens = activePreset?.maxContextTokens ?? 16384;
         const maxOutputTokens = activePreset?.maxOutputTokens ?? 2048;
-
-        // Captured from inside the retrieval callback so a Troupe beat can reuse the exact
-        // same Chronicle across its speakers instead of rebuilding it per turn.
-        let capturedChronicle: ChronicleResult | undefined;
 
         const {
             messagesPayload,
@@ -468,54 +433,8 @@ export function useChatGeneration({
             sceneGoal: options.sceneGoal,
             sceneEnsemble: options.sceneEnsemble,
             frozenWindow: options.frozenWindow,
-            retrieveChronicle: retrievalCache
-                ? retrievalCache.chronicle
-                : enableHierarchicalSummaries && activeConversationId
-                  ? async (budget) => {
-                        const chronicle = await buildChronicle(
-                            activeConversationId,
-                            budget,
-                            // The Chronicle only covers what has been EVICTED from the
-                            // verbatim window (the hysteresis cut position) — anything
-                            // still in the window would be paid for twice.
-                            currentConv?.historyCutMessageId
-                                ? Math.max(
-                                      0,
-                                      history.findIndex(
-                                          (m) => m.id === currentConv.historyCutMessageId
-                                      )
-                                  )
-                                : 0,
-                            messages.map((m) => m.id),
-                            {
-                                scanText: history
-                                    .slice(-4)
-                                    .map((m) => m.content)
-                                    .join('\n'),
-                                excludeNames: [
-                                    character.name,
-                                    character.displayName ?? '',
-                                    activePersona?.name ?? '',
-                                    ...(canonOptions.canonDossiers ?? []).map((d) => d.character),
-                                ].filter(Boolean),
-                            }
-                        );
-                        capturedChronicle = chronicle;
-                        return chronicle;
-                    }
-                  : undefined,
+            retrieveChronicle: retrievalStack.chronicle,
         });
-
-        // First turn of a scene beat: store the retrieval stack for the beat's next turns.
-        if (options.retrievalCacheKey && !retrievalCache) {
-            const chronicle = capturedChronicle ?? EMPTY_CHRONICLE;
-            sceneRetrievalCacheRef.current = {
-                key: options.retrievalCacheKey,
-                canonOptions,
-                activeEntries,
-                chronicle: async () => chronicle,
-            };
-        }
 
         // The momentum nudge is one-shot: it has now been injected, so clear it.
         if (currentConv?.momentumNudge && activeConversationId) {
@@ -946,9 +865,7 @@ export function useChatGeneration({
             });
             sceneRetrievalCacheRef.current = {
                 key: beatRetrievalKey,
-                canonOptions: classicStack.canonOptions,
-                activeEntries: classicStack.activeEntries,
-                chronicle: classicStack.chronicle ?? (async () => EMPTY_CHRONICLE),
+                ...classicStack,
             };
             const classicRoute = await resolveBackgroundRoute().catch(() => null);
             let classicWindow: { startMessageId: string } | undefined;
@@ -1012,6 +929,7 @@ export function useChatGeneration({
                     // The unified beat is attributed to the narrator, so name the characters
                     // the Director actually put in it for the relationship analyst.
                     beatSpeakers: decision.speakers.map((s) => s.name),
+                    retrievalCacheKey: beatRetrievalKey,
                 });
                 return;
             }
