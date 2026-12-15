@@ -23,9 +23,9 @@ Validation par lot : ajouter `npm run format:write && npm run format:check && np
 ## Carte de l'architecture
 
 - **Prompt en 3 zones :**
-  1. Préfixe système stable (optimisé pour le prompt caching).
-  2. Historique glissant (messages de la branche active dans la fenêtre de contexte).
-  3. Bloc dynamique en fin de contexte (dossiers/contexte dynamique, Chronique, journal RP, lorebook, directives).
+    1. Préfixe système stable (optimisé pour le prompt caching).
+    2. Historique glissant (messages de la branche active dans la fenêtre de contexte).
+    3. Bloc dynamique en fin de contexte (dossiers/contexte dynamique, Chronique, journal RP, lorebook, directives).
 - **Chronique L0 / L1 / L2 :** résumés hiérarchiques — Fragments L0 (~10 msgs) → Sections L1 (~50 msgs) → Arcs L2 (~150 msgs), rattachés à leur branche via une ancre (`anchorMessageId`) et stockés dans `summaries`.
 - **Séparation canon / journal :** le canon (store `canon`, par œuvre et personnage) porte la vérité d'origine partagée ; le journal (`rpJournal`, par conversation) enregistre les évolutions propres à chaque partie sans réécrire la carte.
 - **Appels de fond :** tout appel auxiliaire passe par `backgroundAICall` (`src/lib/ai/background-ai.ts`). Routage : NanoGPT d'abord, puis repli sur OpenRouter. Aucun composant n'appelle un fournisseur directement.
