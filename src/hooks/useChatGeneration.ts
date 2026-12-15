@@ -1370,8 +1370,9 @@ export function useChatGeneration({
         // Only continue assistant messages
         if (msgToContinue.role !== 'assistant') return;
 
-        // Gemini ≥ 3.6 rejects a request ending with a model turn (HTTP 400).
-        const supportsPrefill = activeProvider === 'openrouter' && !/gemini/i.test(activeModel);
+        // Gemini ≥ 3.6 and Claude 4.6+ reject a request ending with a model turn (HTTP 400).
+        const supportsPrefill =
+            activeProvider === 'openrouter' && !/gemini|claude/i.test(activeModel);
         if (supportsPrefill) {
             // Prefill path: the trailing assistant message makes the model literally keep
             // typing. Replace the message with prefill + continuation.

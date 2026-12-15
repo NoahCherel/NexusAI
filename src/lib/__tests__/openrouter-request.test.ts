@@ -105,7 +105,7 @@ describe('buildOpenRouterChatBody', () => {
             (body.messages as { content: unknown }[]).map((m) => m.content);
         expect(marked(stream)).toEqual(marked(batch));
         expect(marked(batch)[0]).toEqual([
-            { type: 'text', text: 'SYSTEM', cache_control: { type: 'ephemeral' } },
+            { type: 'text', text: 'SYSTEM', cache_control: { type: 'ephemeral', ttl: '1h' } },
         ]);
         expect(marked(batch)[1]).toEqual([
             { type: 'text', text: 'Hello', cache_control: { type: 'ephemeral' } },

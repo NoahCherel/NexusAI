@@ -102,7 +102,8 @@ export async function POST(req: NextRequest) {
                 model: effectiveModelId,
                 messages: fullMessages,
                 temperature: temperature ?? 0.8,
-                max_tokens: maxTokens ?? 4096,
+                // Current OpenAI models reject `max_tokens` on Chat Completions.
+                max_completion_tokens: maxTokens ?? 4096,
                 top_p: topP,
                 frequency_penalty: frequencyPenalty,
                 presence_penalty: presencePenalty,

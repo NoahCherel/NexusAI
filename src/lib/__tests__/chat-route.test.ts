@@ -187,3 +187,28 @@ describe('POST /api/chat NanoGPT usage reporting', () => {
         expect(await res.text()).toBe('Fallback reply.');
     });
 });
+
+describe('POST /api/chat OpenAI body', () => {
+    beforeEach(() => {
+        createMock.mockReset();
+    });
+
+    it('openai body uses max_completion_tokens', async () => {
+        createMock.mockResolvedValueOnce(mockStream([{ choices: [{ delta: { content: 'Ok.' } }] }]));
+
+        const res = await POST(
+            makeRequest({
+                provider: 'openai',
+                model: 'gpt-5.2',
+                apiKey: 'sk-test',
+                maxTokens: 900,
+                messages: [{ role: 'user', content: 'Salut' }],
+            })
+        );
+
+        expect(res.status).toBe(200);
+        const body = createMock.mock.calls[0][0];
+        expect(body.max_completion_tokens).toBe(900);
+        expect(body).not.toHaveProperty('max_tokens');
+    });
+});

@@ -149,7 +149,10 @@ export function applyClaudeCacheBreakpoints(
                 {
                     type: 'text',
                     text: m.content,
-                    cache_control: { type: 'ephemeral' },
+                    // The system prompt outlives a 5-minute pause between turns: a 1-hour
+                    // write costs ~2x input (vs ~1.25x) but avoids rewriting it after each pause.
+                    cache_control:
+                        i === 0 ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' },
                 },
             ];
         }
