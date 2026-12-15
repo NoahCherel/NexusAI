@@ -383,9 +383,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
             const { apiKeys, backgroundModel } = useSettingsStore.getState();
             const orConfig = apiKeys.find((k) => k.provider === 'openrouter');
             const nanoConfig = apiKeys.find((k) => k.provider === 'nanogpt');
-            const hasOrKey = orConfig
-                ? Boolean(await decryptApiKey(orConfig.encryptedKey))
-                : false;
+            const hasOrKey = orConfig ? Boolean(await decryptApiKey(orConfig.encryptedKey)) : false;
             const hasNanoKey = nanoConfig
                 ? Boolean(await decryptApiKey(nanoConfig.encryptedKey))
                 : false;

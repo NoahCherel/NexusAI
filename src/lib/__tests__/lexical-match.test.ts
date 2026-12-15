@@ -3,9 +3,7 @@ import { foldText, textHasKey, nameTerms } from '@/lib/ai/lexical-match';
 
 describe('lexical-match', () => {
     it('folds accents, case, French elisions, and punctuation', () => {
-        expect(foldText("L'Académie d'Été — « c'est l’heure ! »")).toBe(
-            'academie ete est heure'
-        );
+        expect(foldText("L'Académie d'Été — « c'est l’heure ! »")).toBe('academie ete est heure');
         expect(foldText("Aujourd'hui, qu'il vienne.")).toBe('aujourd hui il vienne');
     });
 

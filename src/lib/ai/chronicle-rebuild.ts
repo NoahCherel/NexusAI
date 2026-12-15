@@ -60,10 +60,7 @@ export function planChronicleRebuild(
 }
 
 /** One summarization round-trip. Injected so the rebuild can be tested without a provider. */
-export type SummaryRequester = (
-    level: SummaryLevel,
-    userPrompt: string
-) => Promise<SummaryResult>;
+export type SummaryRequester = (level: SummaryLevel, userPrompt: string) => Promise<SummaryResult>;
 
 export interface ChronicleBuildOptions {
     conversationId: string;
