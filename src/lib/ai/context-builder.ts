@@ -465,11 +465,6 @@ export interface DynamicContextOptions {
     scratchpad?: string;
 }
 
-/** Maximum RP journal notes injected per active character (store keeps all notes; consolidated above 12). */
-export const RP_JOURNAL_MAX_NOTES = 12;
-/** Total token budget for RP journal notes injected across all active characters. */
-export const RP_JOURNAL_TOKEN_BUDGET = 800;
-
 const CANON_BLOCK_HEADER =
     '[CANON — ground truth for the characters below, each as of their timeline cap. ' +
     'RP events layer on top and never overwrite it. Never contradict their personality, ' +
@@ -511,29 +506,13 @@ export function buildDynamicContextBlock(options: DynamicContextOptions): string
     }
 
     if (options.rpJournal && options.activeCastNames) {
-        let remainingJournalTokens = RP_JOURNAL_TOKEN_BUDGET;
+        // Injected whole: consolidation (lorebook-extractor) keeps each journal bounded, and a
+        // newest-first cap here would drop the durable facts that consolidation puts first.
         for (const name of options.activeCastNames) {
-            if (remainingJournalTokens <= 0) break;
             const journal = options.rpJournal[name];
-            if (!journal || journal.length === 0) continue;
-
-            const recent = journal.slice(-RP_JOURNAL_MAX_NOTES);
-            const kept: string[] = [];
-            for (let i = recent.length - 1; i >= 0; i--) {
-                const note = recent[i];
-                const noteTokens = countTokens(`- ${note}\n`);
-                if (noteTokens > remainingJournalTokens) {
-                    remainingJournalTokens = 0;
-                    break;
-                }
-                kept.push(note);
-                remainingJournalTokens -= noteTokens;
-            }
-
-            if (kept.length > 0) {
-                kept.reverse();
+            if (journal && journal.length > 0) {
                 parts.push(
-                    `[IN THIS RP — ${name}: developments specific to this playthrough, layered on top of canon.]\n- ${kept.join(
+                    `[IN THIS RP — ${name}: developments specific to this playthrough, layered on top of canon.]\n- ${journal.join(
                         '\n- '
                     )}`
                 );

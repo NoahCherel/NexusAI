@@ -23,6 +23,7 @@ import { resolveActiveLorebookEntries } from '@/lib/ai/rag-service';
 import {
     applyWorldUpserts,
     consolidateJournal,
+    mergeConsolidatedJournal,
     extractStoryDevelopments,
     JOURNAL_CONSOLIDATE_THRESHOLD,
 } from '@/lib/lorebook-extractor';
@@ -1044,9 +1045,14 @@ export function useChatGeneration({
                         const store = useChatStore.getState();
                         if (isCanonCard && devs.characterNotes.length > 0) {
                             const touchedCharacters = new Set<string>();
+                            // Journal only the cast (as the old extractor did): notes about the
+                            // player or a passing NPC are never injected and would only grow it.
+                            const rosterByLower = new Map(roster.map((n) => [n.toLowerCase(), n]));
                             for (const d of devs.characterNotes) {
-                                store.appendRpJournal(convId, d.character, d.note);
-                                touchedCharacters.add(d.character);
+                                const name = rosterByLower.get(d.character.toLowerCase());
+                                if (!name) continue;
+                                store.appendRpJournal(convId, name, d.note);
+                                touchedCharacters.add(name);
                             }
                             for (const charName of touchedCharacters) {
                                 const latestConv = useChatStore
@@ -1055,14 +1061,18 @@ export function useChatGeneration({
                                 const notes = latestConv?.rpJournal?.[charName] ?? [];
                                 if (notes.length > JOURNAL_CONSOLIDATE_THRESHOLD) {
                                     const consolidated = await consolidateJournal(charName, notes);
-                                    if (consolidated) {
+                                    const current =
                                         useChatStore
                                             .getState()
-                                            .setRpJournalForCharacter(
-                                                convId,
-                                                charName,
-                                                consolidated
-                                            );
+                                            .conversations.find((c) => c.id === convId)
+                                            ?.rpJournal?.[charName] ?? [];
+                                    const merged =
+                                        consolidated &&
+                                        mergeConsolidatedJournal(notes, current, consolidated);
+                                    if (merged) {
+                                        useChatStore
+                                            .getState()
+                                            .setRpJournalForCharacter(convId, charName, merged);
                                     }
                                 }
                             }

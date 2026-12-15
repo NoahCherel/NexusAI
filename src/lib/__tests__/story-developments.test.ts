@@ -4,14 +4,11 @@ import {
     applyWorldUpserts,
     consolidateJournal,
     extractStoryDevelopments,
+    JOURNAL_CONSOLIDATE_THRESHOLD,
     JOURNAL_MAX_DURABLE_FACTS,
+    mergeConsolidatedJournal,
 } from '@/lib/lorebook-extractor';
-import {
-    buildDynamicContextBlock,
-    RP_JOURNAL_MAX_NOTES,
-    RP_JOURNAL_TOKEN_BUDGET,
-} from '@/lib/ai/context-builder';
-import { countTokens } from '@/lib/tokenizer';
+import { buildDynamicContextBlock } from '@/lib/ai/context-builder';
 import { useSettingsStore } from '@/stores';
 import { LorebookCategory, type LorebookEntry } from '@/types/character';
 
@@ -235,6 +232,27 @@ describe('consolidateJournal & injection caps', () => {
         ]);
     });
 
+    it('an empty consolidation leaves the journal unchanged', async () => {
+        const notes = Array.from({ length: 13 }, (_, i) => `Note ${i + 1}`);
+        vi.mocked(backgroundAICall).mockResolvedValueOnce({
+            content: '[]',
+            usedModel: 'deepseek-v4',
+            usedProvider: 'nanogpt',
+        });
+
+        expect(await consolidateJournal('Kael', notes)).toBeNull();
+    });
+
+    it('notes appended during consolidation are kept, manual edits abort the write', () => {
+        const snapshot = ['a', 'b', 'c'];
+        expect(mergeConsolidatedJournal(snapshot, ['a', 'b', 'c', 'd'], ['X', 'c'])).toEqual([
+            'X',
+            'c',
+            'd',
+        ]);
+        expect(mergeConsolidatedJournal(snapshot, ['a', 'B edited', 'c'], ['X'])).toBeNull();
+    });
+
     it('failure leaves the journal unchanged (returns null)', async () => {
         const notes = Array.from({ length: 13 }, (_, i) => `Note ${i + 1}`);
         vi.mocked(backgroundAICall).mockResolvedValueOnce({
@@ -301,46 +319,19 @@ describe('consolidateJournal & injection caps', () => {
         ]);
     });
 
-    it('durable facts survive later injection caps (12 notes / 800 tokens)', async () => {
-        expect(RP_JOURNAL_MAX_NOTES).toBe(12);
-        expect(RP_JOURNAL_TOKEN_BUDGET).toBe(800);
-
-        const rawNotes = [
+    it('durable facts stay injected even at the consolidation threshold', () => {
+        const journal = [
             'Kael a perdu son bras gauche lors du siège.',
-            ...Array.from({ length: 15 }, (_, i) => `Épisode passager ${i + 1}.`),
+            ...Array.from(
+                { length: JOURNAL_CONSOLIDATE_THRESHOLD - 1 },
+                (_, i) => `Épisode passager ${i + 1}.`
+            ),
         ];
-        vi.mocked(backgroundAICall).mockResolvedValueOnce({
-            content: JSON.stringify(['Kael a perdu son bras gauche lors du siège.']),
-            usedModel: 'deepseek-v4',
-            usedProvider: 'nanogpt',
-        });
-
-        const consolidated = await consolidateJournal('Kael', rawNotes);
-        expect(consolidated).not.toBeNull();
-        expect(consolidated!.length).toBeLessThanOrEqual(RP_JOURNAL_MAX_NOTES);
-
         const block = buildDynamicContextBlock({
-            rpJournal: { Kael: consolidated! },
+            rpJournal: { Kael: journal },
             activeCastNames: ['Kael'],
         });
         expect(block).toContain('Kael a perdu son bras gauche lors du siège.');
-        expect(block).toContain('Épisode passager 15.');
-
-        // Also verify the 800-token cap still holds across multiple verbose characters.
-        const names = ['Alice', 'Bob', 'Clara', 'Dorian', 'Elena'];
-        const longNote =
-            'After a fierce confrontation in the eastern courtyard, the alliance shifted and an oath was sworn over the broken relic before dawn.';
-        const rpJournal: Record<string, string[]> = {};
-        for (const name of names) {
-            rpJournal[name] = Array.from({ length: 12 }, (_, i) => `${name} ${i + 1}: ${longNote}`);
-        }
-        const multiBlock = buildDynamicContextBlock({ rpJournal, activeCastNames: names });
-        const overhead = countTokens(
-            buildDynamicContextBlock({
-                rpJournal: Object.fromEntries(names.map((n) => [n, ['x']])),
-                activeCastNames: names,
-            })
-        );
-        expect(countTokens(multiBlock)).toBeLessThanOrEqual(RP_JOURNAL_TOKEN_BUDGET + overhead);
+        expect(block).toContain(`Épisode passager ${JOURNAL_CONSOLIDATE_THRESHOLD - 1}.`);
     });
 });

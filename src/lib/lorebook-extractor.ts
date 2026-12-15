@@ -24,10 +24,10 @@ export interface ExtractStoryDevelopmentsContext {
 }
 
 /** Trigger journal consolidation once a character exceeds this many notes. */
-export const JOURNAL_CONSOLIDATE_THRESHOLD = 12;
+export const JOURNAL_CONSOLIDATE_THRESHOLD = 20;
 /** Newest notes preserved verbatim on each consolidation pass. */
 export const JOURNAL_RECENT_VERBATIM = 4;
-/** Maximum durable facts produced from older notes (8 + 4 = 12, matching the injection cap). */
+/** Maximum durable facts produced from older notes; with 4 verbatim, a journal restarts at 12 and grows to 20. */
 export const JOURNAL_MAX_DURABLE_FACTS = 8;
 
 const MAX_EXISTING_TITLES_CONTEXT = 40;
@@ -296,6 +296,19 @@ export function applyWorldUpserts(
 }
 
 /**
+ * Journal to write once a consolidation of `snapshot` returns: keeps notes appended while it
+ * ran, and returns null (skip the write) if the user edited the journal in the meantime.
+ */
+export function mergeConsolidatedJournal(
+    snapshot: string[],
+    current: string[],
+    consolidated: string[]
+): string[] | null {
+    if (snapshot.some((note, i) => current[i] !== note)) return null;
+    return [...consolidated, ...current.slice(snapshot.length)];
+}
+
+/**
  * Consolidate a character's RP journal when it grows past 12 notes:
  * - Keeps the 4 most recent notes verbatim.
  * - Rewrites all older notes (including any previously consolidated durable facts) into at
@@ -358,6 +371,9 @@ Output ONLY a JSON array of at most ${JOURNAL_MAX_DURABLE_FACTS} strings:
             .filter((item): item is string => typeof item === 'string')
             .map((s) => s.trim())
             .filter(Boolean);
+
+        // An empty answer would wipe every older fact: treat it as a failure.
+        if (durable.length === 0) return null;
 
         if (durable.length > JOURNAL_MAX_DURABLE_FACTS) {
             console.warn(
