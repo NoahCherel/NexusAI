@@ -7,7 +7,8 @@ that arbitrates between them.
 > **Naming note.** This file used to describe a "RAG memory system" with three competing
 > stores — atomic facts, hierarchical summaries, and vector-searched message chunks. Facts and
 > vector chunks were removed entirely (their IndexedDB stores are dropped at DB v8). Long-term
-> memory is now the Chronicle alone. Section 12 explains why.
+> memory is now the Chronicle alone. Section 13 explains why. Since DB v10 nothing in the app
+> uses embeddings: lorebooks match keywords lexically (§8).
 
 ## Table of Contents
 
@@ -18,14 +19,15 @@ that arbitrates between them.
 5. [The history window](#5-the-history-window)
 6. [Budget arbitration](#6-budget-arbitration)
 7. [Data layer (IndexedDB)](#7-data-layer-indexeddb)
-8. [Embeddings, tokenizer, lorebook](#8-embeddings-tokenizer-lorebook)
+8. [Tokenizer, lorebook, canon and journal](#8-tokenizer-lorebook-canon-and-journal)
 9. [Settings](#9-settings)
 10. [UI surfaces](#10-ui-surfaces)
 11. [Export / import](#11-export--import)
-12. [What was removed, and why](#12-what-was-removed-and-why)
-13. [Tests](#13-tests)
-14. [Tuning & troubleshooting](#14-tuning--troubleshooting)
-15. [File reference](#15-file-reference)
+12. [One turn = which calls (and GM mode)](#12-one-turn--which-calls-and-gm-mode)
+13. [What was removed, and why](#13-what-was-removed-and-why)
+14. [Tests](#14-tests)
+15. [Tuning & troubleshooting](#15-tuning--troubleshooting)
+16. [File reference](#16-file-reference)
 
 ---
 
@@ -53,6 +55,10 @@ how that tension is resolved and where the dial sits.
 | Budget fitting helper                 | `src/lib/ai/rag-budget.ts`              |
 | Background summarization              | `src/hooks/useBackgroundPipeline.ts`    |
 | Lorebook + context preview            | `src/lib/ai/rag-service.ts`             |
+| Accent-folded keyword matching        | `src/lib/ai/lexical-match.ts`           |
+| Lorebook extraction, journal upkeep   | `src/lib/lorebook-extractor.ts`         |
+| Background calls (routing)            | `src/lib/ai/background-ai.ts`           |
+| GM mode planner                       | `src/lib/ai/gm-plan.ts`                 |
 | Storage                               | `src/lib/db.ts`                         |
 
 ---
@@ -64,13 +70,14 @@ so the three call sites cannot drift apart or double-inject.
 
 ```
 ┌─ STABLE (cache prefix) ─────────────────────────────────────┐
-│ system: card, engine block, canon dossiers, arc map,        │
+│ system: card, engine block, arc map,                        │
 │         mes_example, learned ban list                       │
 ├─ HISTORY (cache prefix, moves rarely) ──────────────────────┤
 │ user/assistant … the verbatim window                        │
 ├─ DYNAMIC (never cached, re-rendered every turn) ────────────┤
-│ [CURRENT CONTEXT]: Chronicle, lorebook, RP journal,         │
-│   relationships, [ARC], momentum nudge, scratchpad          │
+│ [CURRENT CONTEXT]: canon dossiers, lorebook, RP journal,    │
+│   relationships, [ARC], Chronicle + recall, author's note,  │
+│   momentum nudge, scratchpad                                │
 │ engine contract, preset + card post-history,                │
 │ Scene Mode contracts, continue instruction                  │
 └─────────────────────────────────────────────────────────────┘
@@ -79,10 +86,15 @@ so the three call sites cannot drift apart or double-inject.
 `stablePrefixLength` (system + included history) is the `cache_control` anchor sent to the API.
 Everything after it is expected to change every turn; everything before it must not.
 
+Canon dossiers used to sit in the system prompt, so every new cast member broke the whole
+cache. They now open the dynamic block under one shared `[CANON — …]` header, one
+`### Name (as of cap)` per dossier, most recently seen first, within 1200 tokens. The system
+prompt stays byte-identical when the cast changes.
+
 The dynamic block is built by `buildDynamicContextBlock` and opens with an authority line:
 
 ```
-Priority of truth: CANON > IN THIS RP > Chronique > Lorebook. On conflict, the higher source wins.
+Priority of truth: CANON > IN THIS RP > Chronicle > Lorebook. On conflict, the higher source wins.
 ```
 
 ---
@@ -106,10 +118,12 @@ interface MemorySummary {
     level: 0 | 1 | 2;
     messageRange: [number, number]; // 0-based, END EXCLUSIVE: [0,50] is the first 50
     content: string;
-    keyFacts: string[]; // shown in the panel, never injected
+    keyFacts: string[]; // shown in the panel; older ones are recalled (§4)
+    openThreads?: string[]; // L1/L2: what is unresolved at the end of the stretch
     childIds: string[]; // L1 → its L0s, L2 → its L1s. No upward link.
     createdAt: number;
-    branchPath?: string[]; // branch lineage at creation time
+    anchorMessageId?: string; // id of the last covered message (DB v10)
+    branchPath?: string[]; // @deprecated: old imported files only
     isManuallyEdited?: boolean; // hand-rewritten in the memory panel
     editedAt?: number;
 }
@@ -119,6 +133,14 @@ interface MemorySummary {
 inclusive (`[0,50]` → "messages 1-50"); showing the raw pair read as "msgs 0–10" for the first
 ten messages, which was simply wrong.
 
+**Branches.** Each summary stores one id, `anchorMessageId`: the last message it covers. A
+summary belongs to the active branch when its anchor is on that branch (`isSummaryOnBranch`).
+This replaces the full `branchPath` copied into every summary, which grew quadratically (about
+18 MB at 3,000 messages) and whose filter was always true. The v10 migration converts the old
+field with a cursor over `summaries` only; messages are never read or written. A branch created
+inside a summarized block gets no summary from the other branch and is summarized again from
+the fork point.
+
 ### Production
 
 `useBackgroundPipeline` runs after each message, on the background model (never the paid RP
@@ -127,6 +149,11 @@ then one L2.
 
 Chunk size is adaptive (`getAdaptiveChunkSize`): dense, high-quality messages summarize in
 groups of 6; thin ones in groups of 15.
+
+`planNextFragment` picks the next chunk from settled messages only (never the bubble still
+streaming) and hands over the branch's previous Fragment as context. Every caller (pipeline,
+memory panel, re-index) goes through `requestSummary`, which returns `ok`, `unavailable` (stop
+the run) or `unparseable` (skip to the next).
 
 **Catch-up.** Normally the pipeline runs far ahead of eviction. It can fall behind — memory
 switched off for a while, no API key when those messages arrived, repeated background
@@ -146,10 +173,14 @@ is what made long roleplays feel amnesiac: 50 messages compressed into two lines
 All three levels carry `Write in the SAME LANGUAGE as the source material`. Without it a
 French roleplay produced English summaries, injected into an otherwise French prompt.
 
+A Fragment is 5 to 8 sentences (about 100-150 words). It receives the previous Fragment for
+continuity only, to know who is who, and never summarizes it again.
+
 Each prompt asks for coverage of: actions and consequences · decisions and by whom · named
-people, places, objects · relationship shifts · **what is left unresolved**. Output is JSON
-(`{summary, keyFacts}`); `parseSummarizationResponse` falls back to raw text if the model
-doesn't comply.
+people, places, objects · relationship shifts · **what is left unresolved**. Sections and Arcs
+also return `openThreads`: unresolved promises, threats, debts, injuries, secrets and questions
+at the end of the stretch, 5 at most. Output is JSON (`{summary, keyFacts, openThreads}`);
+`parseSummarizationResponse` falls back to raw text if the model doesn't comply.
 
 ---
 
@@ -208,6 +239,22 @@ Two markers handle the edges:
 
 The block is in English, like the rest of the assembled prompt (`[CURRENT CONTEXT]`, `[ARC]`,
 `[IN THIS RP]`). The summaries nested inside are in the roleplay's own language.
+
+Two lines can follow the pyramid:
+
+```
+Open threads (as of messages 151-200; some may have been resolved since): …
+
+[RECALL — older facts tied to this scene]
+- <keyFact>
+```
+
+- **Open threads** come from the branch's latest Section or Arc. They are dated because the
+  verbatim window may already have resolved some of them.
+- **Recall** brings back `keyFacts` from summaries already out of the window when one of their
+  proper names appears in the last 4 messages (names always on stage are ignored). Facts are
+  ranked by matched names, then by recency, within `min(300, 15% of the Chronicle budget)`.
+  This restores some of the targeted recall that vector search used to give (§13).
 
 **Coverage is computed from `messageRange`, not `childIds`.** The old code walked
 Arc → Section → Fragment through `childIds` on an already-filtered array: if the intermediate
@@ -311,7 +358,9 @@ Order of operations in `buildConversationPayload`:
 1. Build the system prompt → `systemTokens` is now known.
 2. `available = maxContext − system − output`.
 3. **Chronicle budget = `available × 0.30`** (skipped below 50 tokens). History keeps ~70%.
-4. `buildChronicle(budget)` returns text guaranteed to cost ≤ budget.
+4. `buildChronicle(budget)` returns text guaranteed to cost ≤ budget, recall included. It
+   receives the eviction point decided by **this** turn's window, so messages cut this turn
+   are covered at once (they used to wait one turn).
 5. Assemble the dynamic block (Chronicle + lorebook + journal + contracts).
 6. Size and fill the history window against what's actually left (§5).
 
@@ -348,18 +397,25 @@ Sizing figures, Sections ≈ 280 tk and Arcs ≈ 420 tk:
 
 ## 7. Data layer (IndexedDB)
 
-Database `nexusai-db`, **version 8**.
+Database `nexusai-db`, **version 10**.
 
-| Store             | Key               | Indexes                        |
-| ----------------- | ----------------- | ------------------------------ |
-| `characters`      | `id`              | `by-name`                      |
-| `conversations`   | `id`              | `by-character`                 |
-| `messages`        | `id`              | `by-conversation`              |
-| `summaries`       | `id`              | `by-conversation`, `by-level`  |
-| `lorebookHistory` | `id`              | `by-character`, `by-timestamp` |
-| `settings`        | `key`             | —                              |
-| `canon`           | `work::character` | `by-work`                      |
-| `arcOutlines`     | `work`            | —                              |
+| Store             | Key               | Indexes                         |
+| ----------------- | ----------------- | ------------------------------- |
+| `characters`      | `id`              | `by-name`                       |
+| `conversations`   | `id`              | `by-character`                  |
+| `messages`        | `id`              | `by-conversation`               |
+| `summaries`       | `id`              | `by-conversation`, `by-level`   |
+| `lorebookHistory` | `id`              | `by-character`, `by-timestamp`  |
+| `settings`        | `key`             | —                               |
+| `canon`           | `work::character` | `by-work`                       |
+| `arcOutlines`     | `work`            | —                               |
+| `storyStates`     | `id`              | `by-conversation`, `by-anchor`  |
+| `sceneBeats`      | `id`              | `by-conversation`, `by-trigger` |
+
+`storyStates` and `sceneBeats` belong to the removed Directed mode. Nothing writes them any
+more; they are kept so old conversations still open, export and back up.
+
+**v10** rewrites each summary's `branchPath` into `anchorMessageId` (§3). No store is dropped.
 
 **v8 migration is destructive and intentional.** It calls `deleteObjectStore` on `facts` and
 `vectors`. Neither has a reader any more, and their embeddings (hundreds of floats per row)
@@ -374,22 +430,44 @@ Summary API: `saveSummary` (upsert — also the update path: read, patch, write 
 
 ---
 
-## 8. Embeddings, tokenizer, lorebook
-
-**Embeddings** (`embedding-service.ts`) are still used, but _only_ by the hybrid lorebook
-search, which embeds lorebook entries and the query. It never touched the message-vector
-store, so removing that store did not affect it. Summaries no longer carry an `embedding`
-field — it was computed and persisted on every summary and never once read.
+## 8. Tokenizer, lorebook, canon and journal
 
 **Tokenizer** (`tokenizer.ts`) is real BPE (`gpt-tokenizer`, cl100k_base), not a
 characters÷4 heuristic; the heuristic survives only as a `catch` fallback. `countMessageTokens`
 memoizes per message id + content hash (BPE over a long history costs hundreds of ms at the
 exact moment the user hits send).
 
-**Lorebook** (`resolveActiveLorebookEntries`) honours the preset's `useLorebooks`, runs a
-hybrid keyword + semantic search, and falls back to the pure keyword scan on error.
-`extraScanText` feeds it the other memory systems' injected text (canon dossiers, RP journal,
-relationships) so entries fire on names those systems bring up, not just on recent messages.
+**Lorebook matching is lexical, with no model.** `lexical-match.ts` folds text (accents, case,
+French elisions such as `l'Académie`) and matches whole words: `épée` fires on « les Épées »,
+`chat` never fires on « château », multi-word keys must appear as consecutive words. Entries
+marked `case_sensitive` keep the raw substring test. The e5 embedding model and
+`@xenova/transformers` are gone; at startup the app deletes the `transformers-cache` once to free
+the ~118 MB already downloaded on the phone.
+
+`resolveActiveLorebookEntries` honours the preset's `useLorebooks`. It scans recent messages
+plus `extraScanText`, the other memory systems' injected text (canon dossiers, RP journal,
+relationships), so entries fire on names those systems bring up. Card entries take the budget
+first, then the conversation's own entries.
+
+**Two kinds of entries.**
+
+- **Card** (`character_book`): shared by every playthrough of the card. Never written by the
+  app.
+- **This RP** (`Conversation.worldEntries`): what this playthrough discovered (places,
+  factions, objects, rules, events). Same split as canon / journal: a playthrough never
+  rewrites the shared card.
+
+**Automatic filling.** When `lorebookAutoExtract` is on, one background call per reply
+(`extractStoryDevelopments`) returns world entries and per-character notes. `applyWorldUpserts`
+merges world entries by accent-folded title or shared key, never overwrites an entry edited by
+hand (`source: 'manual'`) and skips names of the cast or the player. Notes about cast members go
+to the RP journal. The bubble action « Ajouter au lorebook » runs the same extraction on one
+message.
+
+**RP journal** (`rpJournal`, per conversation and character) is injected whole. It stays bounded
+by consolidation instead: at 20 notes, `consolidateJournal` rewrites the older ones into at most
+8 durable facts and keeps the 4 newest verbatim. An empty answer changes nothing, notes added
+during the call are kept, and a hand edit made meanwhile cancels the write.
 
 Where the lorebook is rendered depends on the preset template: inside the system prompt when it
 contains `{{lorebook}}`, in the dynamic zone otherwise (`templatePlacesLorebook`). The context
@@ -405,6 +483,7 @@ preview needs this to know where those tokens are already counted.
 | `enableScratchpad`                     | `false`                                 | Per-response `<scratchpad>`; costs output tokens and invalidates caching.                          |
 | `maxContextTokens` / `maxOutputTokens` | per preset (8192 / 2048 for _Balanced_) | The budget.                                                                                        |
 | `lorebookTokenBudget`                  | 2000 (generation)                       | Lorebook share of the dynamic zone.                                                                |
+| `lorebookAutoExtract`                  | `true`                                  | One background call per reply fills this RP's lorebook and the RP journal (§8).                    |
 
 `enableRAGRetrieval` and `enableFactExtraction` were removed. The first was redundant — with
 no summaries the Chronicle is empty, and without injection it is useless, so two switches
@@ -479,9 +558,46 @@ conversation, and an Arc would render as though it covered no Sections. Children
 the export are dropped rather than left dangling. Exports without a `summaries` field — every
 file produced before this change — import normally.
 
+`anchorMessageId` is remapped through the message id table. An old file whose summaries still
+carry `branchPath` gets its anchor computed first, then remapped, and `branchPath` is dropped.
+`worldEntries` and `gmPlan` travel with the conversation.
+
 ---
 
-## 12. What was removed, and why
+## 12. One turn = which calls (and GM mode)
+
+Every auxiliary call goes through `backgroundAICall`: NanoGPT first (its automatic pick skips
+thinking models), then OpenRouter (`openrouter/free` when no model is chosen). No component
+calls a provider directly, so a NanoGPT key alone runs everything. Batch mode (OpenRouter
+`/api/beta/batches`) applies to the main reply only.
+
+| Turn      | Calls                                                                                                                                                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal    | 1 main streamed reply · 1 extractor (`lorebookAutoExtract`) · 1 journal consolidation when a journal reaches 20 notes · 1 relationship pass · 0 to 3 summaries when due (up to 3 extra Fragments in catch-up) · 1 web dossier fetch per canon cast member without a dossier |
+| GM (`MJ`) | The same, plus 1 planner in the background. The director runs only when no fresh plan exists.                                                                                                                                                                               |
+
+**GM mode** is the Troupe's `unified` style, labelled « MJ ». Right after each GM beat
+(regenerations included, never during impersonation), `planNextBeat` asks the background model
+for a plan stored on `Conversation.gmPlan`:
+
+- `agendas`: what each on-stage character wants and does if the player does nothing;
+- `pressure`: the next thing the world does if the player's action leaves room;
+- `threads`: up to 4 open threads still alive;
+- `introduce`: one character from `dueToAppear`, when the moment fits.
+
+On the next turn a plan is fresh when its `forMessageId` is the branch's last assistant message.
+A fresh plan replaces the synchronous director call, so the beat starts as fast as a normal
+reply. It may only add characters to the roster, never remove one: it was computed before the
+player acted. Without a fresh plan (first beat, plan late or failed), the director decides as
+before, with no visible error.
+
+The ENSEMBLE block always opens with the player-first rule: react to the player's latest
+action first, adapt or drop the directions when they no longer fit, never act or speak for the
+player. The plan never appears in the chat.
+
+---
+
+## 13. What was removed, and why
 
 ### Atomic facts (`WorldFact`)
 
@@ -511,18 +627,22 @@ This is reversible — nothing about the Chronicle prevents reintroducing a vect
 
 ---
 
-## 13. Tests
+## 14. Tests
 
 `npx vitest run`
 
-| File                            | Covers                                                                           |
-| ------------------------------- | -------------------------------------------------------------------------------- |
-| `prompt-cache.test.ts`          | Zone layout, **the cache-prefix contract**, window refit/expand/spike/starvation |
-| `chronicle.test.ts`             | Nesting, ranges, degradation, budget ceiling, branch filter, coverage gap        |
-| `rag-budget.test.ts`            | `fitRankedBlock`: tail-dropping, one-token overshoot, hard ceiling               |
-| `conversation-transfer.test.ts` | `childIds` remapping, hand-edit flag, empty Chronicle                            |
-| `card-fields.test.ts`           | Chronicle budget vs history starvation                                           |
-| `post-beat-analyses.test.ts`    | One relationship pass per beat (`skipBeatAnalyses`)                              |
+| File                                  | Covers                                                                           |
+| ------------------------------------- | -------------------------------------------------------------------------------- |
+| `prompt-cache.test.ts`                | Zone layout, **the cache-prefix contract**, window refit/expand/spike/starvation |
+| `chronicle.test.ts`                   | Nesting, ranges, degradation, budget ceiling, branch filter, coverage gap        |
+| `rag-budget.test.ts`                  | `fitRankedBlock`: tail-dropping, one-token overshoot, hard ceiling               |
+| `conversation-transfer.test.ts`       | `childIds` remapping, hand-edit flag, empty Chronicle                            |
+| `card-fields.test.ts`                 | Chronicle budget vs history starvation                                           |
+| `post-beat-analyses.test.ts`          | One relationship pass per beat (`skipBeatAnalyses`)                              |
+| `db-migration-preserves-data.test.ts` | v10: `branchPath` → `anchorMessageId`, nothing lost                              |
+| `lexical-match.test.ts`               | Accents, elisions, plurals, whole words                                          |
+| `story-developments.test.ts`          | World upserts, manual entries kept, journal consolidation                        |
+| `gm-plan.test.ts`                     | Plan parsing, freshness, enter-only roster changes, director fallback            |
 
 Two assertions matter more than the rest:
 
@@ -540,7 +660,7 @@ its target.
 
 ---
 
-## 14. Tuning & troubleshooting
+## 15. Tuning & troubleshooting
 
 **"The context still isn't full."** Open the context preview and read the _Fenêtre
 d'historique_ panel: `Utilisé / budget` is the real fill. If the budget itself is small, the
@@ -557,8 +677,10 @@ warning means real loss: the pipeline was behind. Catch-up is automatic (3 Fragm
 Section from the memory panel, or re-index (which discards hand edits — the dialog counts
 them).
 
-**"My prompt cache hit rate dropped."** Expected: the max-fill profile recuts every ~3 turns.
-§5 has the numbers and the one-line switch back.
+**"My prompt cache hit rate dropped."** The context preview shows the real rate over the
+last 10 replies (« Cache (10 derniers messages) »). The max-fill profile recuts every ~3 turns;
+§5 has the numbers and the one-line switch back. On Claude models the system prompt is cached
+for 1 hour, the rest of the prefix for 5 minutes.
 
 **Constants worth knowing**
 
@@ -573,7 +695,7 @@ them).
 
 ---
 
-## 15. File reference
+## 16. File reference
 
 ```
 src/lib/ai/
@@ -582,13 +704,17 @@ src/lib/ai/
   hierarchical-summarizer.ts  Levels, thresholds, prompts, buildChronicle
   rag-budget.ts             fitRankedBlock
   rag-service.ts            Lorebook resolution, buildContextPreview
-  embedding-service.ts      Embeddings (lorebook only)
-  post-beat.ts              Arc capture, momentum, relationship analyst
+  lexical-match.ts          foldText, textHasKey, nameTerms
+  canon-context.ts          Canon dossiers for the dynamic block
+  background-ai.ts          backgroundAICall: NanoGPT, then OpenRouter
+  gm-plan.ts                GM mode planner, fresh-plan resolution
+  post-beat.ts              Arc capture, momentum, relationship analyst, GM planning
 src/hooks/
   useBackgroundPipeline.ts  Auto-summary L0→L1→L2, catch-up
   useChatGeneration.ts      Generation flow, window-state persistence
 src/lib/
-  db.ts                     IndexedDB v8
+  db.ts                     IndexedDB v10
+  lorebook-extractor.ts     Story developments, world upserts, journal consolidation
   tokenizer.ts              BPE counting + memoization
   conversation-transfer.ts  Export / import incl. Chronicle
   rag-data-loader.ts        Panel loader
@@ -597,5 +723,6 @@ src/components/chat/
   ContextPreviewPanel.tsx   Sections, budget bar, history-window panel
 src/types/
   rag.ts                    MemorySummary, ContextSection
-  chat.ts                   Conversation.historyCutMessageId, .dynamicReserveTokens
+  chat.ts                   Conversation.historyCutMessageId, .dynamicReserveTokens,
+                            .worldEntries, .gmPlan
 ```
