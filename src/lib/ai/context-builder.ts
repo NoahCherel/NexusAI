@@ -497,6 +497,11 @@ export interface DynamicContextOptions {
     scratchpad?: string;
 }
 
+/** Maximum RP journal notes injected per active character (the store keeps all notes). */
+export const RP_JOURNAL_MAX_NOTES = 12;
+/** Total token budget for RP journal notes injected across all active characters. */
+export const RP_JOURNAL_TOKEN_BUDGET = 800;
+
 /**
  * Render the per-turn context as ONE block, placed AFTER the chat history (in the
  * post-history message). Keeping every per-turn element out of the system prompt is what
@@ -514,11 +519,29 @@ export function buildDynamicContextBlock(options: DynamicContextOptions): string
     }
 
     if (options.rpJournal && options.activeCastNames) {
+        let remainingJournalTokens = RP_JOURNAL_TOKEN_BUDGET;
         for (const name of options.activeCastNames) {
+            if (remainingJournalTokens <= 0) break;
             const journal = options.rpJournal[name];
-            if (journal && journal.length > 0) {
+            if (!journal || journal.length === 0) continue;
+
+            const recent = journal.slice(-RP_JOURNAL_MAX_NOTES);
+            const kept: string[] = [];
+            for (let i = recent.length - 1; i >= 0; i--) {
+                const note = recent[i];
+                const noteTokens = countTokens(`- ${note}\n`);
+                if (noteTokens > remainingJournalTokens) {
+                    remainingJournalTokens = 0;
+                    break;
+                }
+                kept.push(note);
+                remainingJournalTokens -= noteTokens;
+            }
+
+            if (kept.length > 0) {
+                kept.reverse();
                 parts.push(
-                    `[IN THIS RP — ${name}: developments specific to this playthrough, layered on top of canon.]\n- ${journal.join(
+                    `[IN THIS RP — ${name}: developments specific to this playthrough, layered on top of canon.]\n- ${kept.join(
                         '\n- '
                     )}`
                 );

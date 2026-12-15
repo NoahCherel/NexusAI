@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { buildSystemPrompt, buildDynamicContextBlock } from '@/lib/ai/context-builder';
+import {
+    buildSystemPrompt,
+    buildDynamicContextBlock,
+    RP_JOURNAL_MAX_NOTES,
+    RP_JOURNAL_TOKEN_BUDGET,
+} from '@/lib/ai/context-builder';
+import { countTokens } from '@/lib/tokenizer';
 import type { CharacterCard } from '@/types/character';
 
 import type { CanonDossier } from '@/types/canon';
@@ -86,5 +92,60 @@ describe('buildSystemPrompt canon injection', () => {
         });
         expect(block).toContain('MOMENTUM');
         expect(block).toContain('advance one step');
+    });
+
+    it('journal injection keeps the 12 newest notes per character in order', () => {
+        expect(RP_JOURNAL_MAX_NOTES).toBe(12);
+        const notes = Array.from({ length: 30 }, (_, i) => `Development number ${i + 1}`);
+        const block = buildDynamicContextBlock({
+            rpJournal: { 'Rukia Kuchiki': notes },
+            activeCastNames: ['Rukia Kuchiki'],
+        });
+
+        // Notes 1..18 must be dropped; notes 19..30 must appear in chronological order.
+        for (let i = 1; i <= 18; i++) {
+            expect(block).not.toContain(`Development number ${i}\n`);
+            expect(block.endsWith(`Development number ${i}`)).toBe(false);
+        }
+        let prevPos = -1;
+        for (let i = 19; i <= 30; i++) {
+            const pos = block.indexOf(`Development number ${i}`);
+            expect(pos).toBeGreaterThan(prevPos);
+            prevPos = pos;
+        }
+    });
+
+    it('journal injection stays under 800 tokens across characters', () => {
+        expect(RP_JOURNAL_TOKEN_BUDGET).toBe(800);
+        const names = ['Alice', 'Bob', 'Clara', 'Dorian', 'Elena'];
+        const longText =
+            'After a fierce confrontation in the eastern courtyard, the alliance shifted and an oath was sworn over the broken relic before dawn.';
+        const rpJournal: Record<string, string[]> = {};
+        for (const name of names) {
+            rpJournal[name] = Array.from(
+                { length: 12 },
+                (_, i) => `${name} event ${i + 1}: ${longText}`
+            );
+        }
+
+        const block = buildDynamicContextBlock({
+            rpJournal,
+            activeCastNames: names,
+        });
+
+        // Header overhead: [CURRENT CONTEXT ...] preamble + up to 5 character headers.
+        const emptyWrapperOverhead = countTokens(
+            buildDynamicContextBlock({
+                rpJournal: Object.fromEntries(names.map((n) => [n, ['x']])),
+                activeCastNames: names,
+            })
+        );
+        expect(countTokens(block)).toBeLessThanOrEqual(
+            RP_JOURNAL_TOKEN_BUDGET + emptyWrapperOverhead
+        );
+        // Should still have injected real journal content (not empty).
+        expect(block).toContain('Alice event 12:');
+        // Later characters must be truncated once the 800-token budget is reached.
+        expect(block).not.toContain('Elena event 1:');
     });
 });
