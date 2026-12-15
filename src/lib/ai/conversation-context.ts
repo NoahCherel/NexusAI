@@ -109,15 +109,12 @@ export async function buildRetrievalStack(
         .filter(Boolean)
         .join('\n');
 
-    const lastUserMsg = history[history.length - 1]?.content || '';
     const activeEntries = await resolveActiveLorebookEntries({
         messages: history,
         lorebook,
         preset,
         characterName: character.name,
         userPersonaName: personaName,
-        hybrid: true,
-        queryText: lastUserMsg,
         tokenBudget: preset?.lorebookTokenBudget ?? 2000,
         extraScanText: canonScanText || undefined,
     });

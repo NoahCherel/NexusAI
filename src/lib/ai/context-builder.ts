@@ -4,6 +4,7 @@ import type { ContextSection } from '@/types/rag';
 import type { CanonDossier } from '@/types/canon';
 import { DEFAULT_SYSTEM_PROMPT_TEMPLATE } from '@/types/preset';
 import { countTokens, countMessageTokens } from '@/lib/tokenizer';
+import { foldText, textHasKey } from '@/lib/ai/lexical-match';
 
 /** Render an immutable canon dossier as a compact, labelled block. */
 function formatCanonDossier(d: CanonDossier): string {
@@ -23,7 +24,6 @@ interface LorebookConfig {
     scanDepth?: number;
     tokenBudget?: number; // Approximate
     recursive?: boolean;
-    matchWholeWords?: boolean;
     characterName?: string; // AI Character name to prioritize in lorebook
     userPersonaName?: string; // User's persona name to prioritize in lorebook
     extraScanText?: string; // Injected canon/journal/relations text — entries fire on facts too
@@ -31,7 +31,9 @@ interface LorebookConfig {
 
 /**
  * Scans recent messages for lorebook keywords and returns matching entries.
- * Supports recursive scanning and token budgets.
+ * Uses strict whole-word lexical matching (`foldText`/`textHasKey`) with French/English
+ * accent, elision, and plural handling. Entries with `case_sensitive: true` keep raw
+ * substring matching. Supports recursive scanning and token budgets.
  */
 export function getActiveLorebookEntries(
     messages: Message[],
@@ -47,7 +49,6 @@ export function getActiveLorebookEntries(
         scanDepth = 4,
         tokenBudget = 500,
         recursive = false,
-        matchWholeWords = false,
         characterName,
         userPersonaName,
         extraScanText,
@@ -57,8 +58,8 @@ export function getActiveLorebookEntries(
     // injecting this turn (canon dossiers, RP journal, relations).
     const messagesToScan = messages.slice(-scanDepth);
     const scanText =
-        messagesToScan.map((m) => m.content.toLowerCase()).join('\n') +
-        (extraScanText ? '\n' + extraScanText.toLowerCase() : '');
+        messagesToScan.map((m) => m.content).join('\n') +
+        (extraScanText ? '\n' + extraScanText : '');
 
     const matchedEntries = new Set<LorebookEntry>();
     let currentTokenCount = 0;
@@ -66,8 +67,9 @@ export function getActiveLorebookEntries(
     // Use proper tokenizer
     const estimateTokens = (text: string) => countTokens(text);
 
-    // 2. recursive scan function
-    const scanForKeywords = (text: string) => {
+    // 2. Recursive scan function
+    const scanForKeywords = (rawText: string) => {
+        const folded = foldText(rawText);
         let foundNew = false;
 
         for (const entry of entries) {
@@ -77,31 +79,19 @@ export function getActiveLorebookEntries(
             if (currentTokenCount + contentTokens > tokenBudget) continue;
 
             for (const keyword of entry.keys) {
-                const cleanKey = keyword.trim().toLowerCase();
+                const cleanKey = keyword.trim();
                 if (!cleanKey) continue;
 
-                let isMatch = false;
-
-                if (matchWholeWords) {
-                    // Regex match for whole word
-                    // Escape regex special chars in keyword
-                    const escapedKey = cleanKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                    const regex = new RegExp(`\\b${escapedKey}\\b`, 'i');
-                    isMatch = regex.test(text);
-                } else {
-                    isMatch = text.includes(cleanKey);
-                }
+                const isMatch = entry.case_sensitive
+                    ? rawText.includes(cleanKey)
+                    : textHasKey(folded, cleanKey);
 
                 if (isMatch) {
                     matchedEntries.add(entry);
                     currentTokenCount += contentTokens;
                     foundNew = true;
-                    // If recursive, we append this entry's content to the scan text for next pass?
-                    // Actually standard recursion scans the NEW entry's content for OTHER keys.
                     if (recursive) {
-                        // We can either recurse immediately or just collect content to scan next
-                        // Let's recurse immediately
-                        scanForKeywords(entry.content.toLowerCase());
+                        scanForKeywords(entry.content);
                     }
                     break; // Move to next entry after matching this one
                 }

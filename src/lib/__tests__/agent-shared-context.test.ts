@@ -30,14 +30,6 @@ vi.mock('@/lib/ai/canon-context', () => ({
     buildCanonOptions: vi.fn(async () => ({})),
 }));
 
-vi.mock('@/lib/ai/embedding-service', () => ({
-    embedText: vi.fn(async () => {
-        throw new Error('embeddings disabled in unit test');
-    }),
-    cosineSimilarity: vi.fn(() => 0),
-    getSimilarityThresholds: vi.fn(() => ({ lorebook: 0.5 })),
-}));
-
 vi.mock('@/lib/ai/rag-service', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/ai/rag-service')>();
     return {

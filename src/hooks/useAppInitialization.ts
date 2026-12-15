@@ -22,6 +22,14 @@ export function useAppInitialization() {
         const init = async () => {
             try {
                 await initDB();
+                // Free the ~118 MB multilingual-e5 model cache downloaded by older builds.
+                try {
+                    if (typeof caches !== 'undefined') {
+                        void caches.delete('transformers-cache').catch(() => {});
+                    }
+                } catch {
+                    // CacheStorage may be unavailable in private browsing or restricted contexts.
+                }
                 // Ask the browser not to evict our data under storage pressure.
                 void navigator.storage?.persist?.().catch(() => {});
                 await loadCharacters();

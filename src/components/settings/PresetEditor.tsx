@@ -598,23 +598,6 @@ export function PresetEditor() {
                                         {activePreset.lorebookRecursiveScanning ? 'On' : 'Off'}
                                     </Button>
                                 </div>
-
-                                <div className="flex items-center justify-between p-2 border rounded">
-                                    <Label>Mots entiers uniquement</Label>
-                                    <Button
-                                        size="sm"
-                                        variant={
-                                            activePreset.matchWholeWords ? 'default' : 'secondary'
-                                        }
-                                        onClick={() =>
-                                            update({
-                                                matchWholeWords: !activePreset.matchWholeWords,
-                                            })
-                                        }
-                                    >
-                                        {activePreset.matchWholeWords ? 'On' : 'Off'}
-                                    </Button>
-                                </div>
                             </div>
                         </details>
 

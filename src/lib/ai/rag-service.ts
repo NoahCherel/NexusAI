@@ -12,7 +12,6 @@ import type { ContextSection } from '@/types/rag';
 import type { Message } from '@/types/chat';
 import type { Lorebook, LorebookEntry } from '@/types/character';
 import { getActiveLorebookEntries } from './context-builder';
-import { embedText, cosineSimilarity, getSimilarityThresholds } from './embedding-service';
 import { countTokens } from '@/lib/tokenizer';
 
 // ============================================
@@ -25,14 +24,12 @@ export interface LorebookPresetConfig {
     lorebookScanDepth?: number;
     lorebookTokenBudget?: number;
     lorebookRecursiveScanning?: boolean;
-    matchWholeWords?: boolean;
 }
 
 /**
  * Single shared resolver for the active lorebook entries (chat generation, context preview,
- * impersonation). Honours the preset's `useLorebooks` switch, optionally runs the hybrid
- * keyword+semantic search, and falls back to the pure keyword scan on error or when hybrid
- * is not applicable.
+ * impersonation). Honours the preset's `useLorebooks` switch and runs strict whole-word
+ * lexical matching (no local embedding model).
  */
 export async function resolveActiveLorebookEntries(options: {
     messages: Message[];
@@ -40,10 +37,6 @@ export async function resolveActiveLorebookEntries(options: {
     preset: LorebookPresetConfig | null;
     characterName: string;
     userPersonaName?: string;
-    /** Run the hybrid keyword+semantic search (embeds `queryText`). */
-    hybrid?: boolean;
-    /** Query for the semantic leg; defaults to the last message's content. */
-    queryText?: string;
     /** Token budget for the selected entries (callers keep their historical defaults). */
     tokenBudget?: number;
     /**
@@ -61,189 +54,20 @@ export async function resolveActiveLorebookEntries(options: {
         preset,
         characterName,
         userPersonaName,
-        hybrid = false,
-        queryText,
         tokenBudget,
         extraScanText,
     } = options;
 
     if (!(preset?.useLorebooks ?? true)) return [];
 
-    if (hybrid && lorebook?.entries && lorebook.entries.length > 0) {
-        try {
-            const query = queryText ?? messages[messages.length - 1]?.content ?? '';
-            const queryEmbedding = await embedText(query, 'query');
-            return await hybridLorebookSearch(query, queryEmbedding, lorebook.entries, messages, {
-                scanDepth: preset?.lorebookScanDepth,
-                tokenBudget,
-                matchWholeWords: preset?.matchWholeWords,
-                characterName,
-                userPersonaName,
-                extraScanText,
-            });
-        } catch (err) {
-            console.warn('[RAG] Hybrid lorebook search failed, falling back:', err);
-        }
-    }
-
     return getActiveLorebookEntries(messages, lorebook ?? undefined, {
         scanDepth: preset?.lorebookScanDepth,
         tokenBudget,
         recursive: preset?.lorebookRecursiveScanning,
-        matchWholeWords: preset?.matchWholeWords,
         characterName,
         userPersonaName,
         extraScanText,
     });
-}
-
-// ============================================
-// Hybrid Lorebook Search
-// ============================================
-
-/**
- * Enhanced lorebook search combining keyword matching with semantic similarity.
- */
-export async function hybridLorebookSearch(
-    queryText: string,
-    queryEmbedding: number[],
-    entries: LorebookEntry[],
-    recentMessages: Message[],
-    config: {
-        scanDepth?: number;
-        tokenBudget?: number;
-        matchWholeWords?: boolean;
-        characterName?: string;
-        userPersonaName?: string;
-        extraScanText?: string;
-    } = {}
-): Promise<LorebookEntry[]> {
-    const {
-        scanDepth = 4,
-        tokenBudget = 500,
-        matchWholeWords = false,
-        characterName,
-        userPersonaName,
-        extraScanText,
-    } = config;
-
-    if (!entries || entries.length === 0) return [];
-
-    const enabledEntries = entries.filter((e) => e.enabled);
-    if (enabledEntries.length === 0) return [];
-
-    // 1. Keyword matching (existing behavior) — over recent messages AND the other memory
-    // systems' injected text (canon/journal/relations), so entries fire on facts too.
-    const messagesToScan = recentMessages.slice(-scanDepth);
-    const scanText =
-        messagesToScan.map((m) => m.content.toLowerCase()).join('\n') +
-        '\n' +
-        queryText.toLowerCase() +
-        (extraScanText ? '\n' + extraScanText.toLowerCase() : '');
-
-    const keywordMatches = new Set<string>();
-    const semanticScores = new Map<string, number>();
-
-    for (const entry of enabledEntries) {
-        // Keyword match
-        for (const keyword of entry.keys) {
-            const cleanKey = keyword.trim().toLowerCase();
-            if (!cleanKey) continue;
-
-            if (matchWholeWords) {
-                const escapedKey = cleanKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const regex = new RegExp(`\\b${escapedKey}\\b`, 'i');
-                if (regex.test(scanText)) {
-                    keywordMatches.add(entry.keys[0]); // Use first key as ID
-                    break;
-                }
-            } else {
-                if (scanText.includes(cleanKey)) {
-                    keywordMatches.add(entry.keys[0]);
-                    break;
-                }
-            }
-        }
-
-        // Semantic similarity (if embedding available)
-        if (queryEmbedding.length > 0) {
-            const entryText = `${entry.keys.join(' ')} ${entry.content}`;
-            const entryEmbedding = await embedText(entryText, 'passage');
-            const sim = cosineSimilarity(queryEmbedding, entryEmbedding);
-            semanticScores.set(entry.keys[0], sim);
-        }
-    }
-
-    // 2. Combine results: keyword matches get priority, then semantic
-    const scored = enabledEntries.map((entry) => {
-        const key = entry.keys[0];
-        const isKeywordMatch = keywordMatches.has(key);
-        const semanticScore = semanticScores.get(key) || 0;
-
-        // Keyword match = guaranteed inclusion (score boost)
-        const score = isKeywordMatch ? 1.0 + semanticScore : semanticScore;
-
-        return { entry, score };
-    });
-
-    // Sort by score, then by priority, then alphabetically
-    scored.sort((a, b) => {
-        // User Persona entry always first
-        if (userPersonaName) {
-            const aIsUser = a.entry.keys.some(
-                (k) => k.toLowerCase() === userPersonaName.toLowerCase()
-            );
-            const bIsUser = b.entry.keys.some(
-                (k) => k.toLowerCase() === userPersonaName.toLowerCase()
-            );
-            if (aIsUser && !bIsUser) return -1;
-            if (!aIsUser && bIsUser) return 1;
-        }
-        // Character entry second
-        if (characterName) {
-            const aIsChar = a.entry.keys.some(
-                (k) => k.toLowerCase() === characterName.toLowerCase()
-            );
-            const bIsChar = b.entry.keys.some(
-                (k) => k.toLowerCase() === characterName.toLowerCase()
-            );
-            if (aIsChar && !bIsChar) return -1;
-            if (!aIsChar && bIsChar) return 1;
-        }
-        if (b.score !== a.score) return b.score - a.score;
-        const priorityDiff = (b.entry.priority || 10) - (a.entry.priority || 10);
-        if (priorityDiff !== 0) return priorityDiff;
-        return (a.entry.keys[0] || '').localeCompare(b.entry.keys[0] || '');
-    });
-
-    // 3. Fill within token budget
-    const result: LorebookEntry[] = [];
-    let currentTokens = 0;
-
-    for (const { entry, score } of scored) {
-        // Always include User Persona and AI Character if they exist
-        const isUser =
-            userPersonaName &&
-            entry.keys.some((k) => k.toLowerCase() === userPersonaName.toLowerCase());
-        const isChar =
-            characterName &&
-            entry.keys.some((k) => k.toLowerCase() === characterName.toLowerCase());
-
-        // Skip low semantic scores (unless keyword matched — score > 1.0 means keyword
-        // match, or it's a core character). The "strong semantic" bar depends on the
-        // embedding space: e5 similarities are compressed high (~0.8 = strong), the
-        // TF-IDF fallback keeps the legacy 0.3.
-        const strongSemantic = getSimilarityThresholds().min > 0.5 ? 0.8 : 0.3;
-        if (score < strongSemantic && !isUser && !isChar) continue;
-
-        const entryTokens = countTokens(entry.content);
-        if (currentTokens + entryTokens > tokenBudget) continue;
-
-        result.push(entry);
-        currentTokens += entryTokens;
-    }
-
-    return result;
 }
 
 // ============================================
