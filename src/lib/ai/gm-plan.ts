@@ -17,7 +17,16 @@
  *   to the synchronous Director with zero visible error.
  */
 
+import type { CharacterCard } from '@/types/character';
+import type { Message } from '@/types/chat';
 import type { DirectorDecision, SceneChange } from '@/lib/ai/scene-orchestrator';
+import { backgroundAICall } from '@/lib/ai/background-ai';
+import { buildAgentPayload, buildRetrievalStack } from '@/lib/ai/conversation-context';
+import { getLatestOpenThreads } from '@/lib/ai/hierarchical-summarizer';
+import { resolvePersonaId } from '@/lib/conversation-persona';
+import { useChatStore } from '@/stores/chat-store';
+import { useLorebookStore } from '@/stores/lorebook-store';
+import { useSettingsStore } from '@/stores/settings-store';
 
 export const GM_PLAN_MAX_AGENDAS = 5;
 export const GM_PLAN_MAX_THREADS = 4;
@@ -332,4 +341,99 @@ export async function resolveUnifiedDecision(
         sceneGoal: ensemble.sceneGoal,
         sceneChange,
     };
+}
+
+/**
+ * Background GM planner: builds the shared conversation payload with the planner contract
+ * and calls `backgroundAICall` (NanoGPT first, OpenRouter fallback, priority `'background'`).
+ * Never throws; returns `null` when unavailable or unparseable so the next beat silently
+ * falls back to the synchronous Director.
+ */
+export async function planNextBeat(p: {
+    character: CharacterCard;
+    conversationId: string;
+    afterMessageId: string;
+    history: Message[];
+}): Promise<GmPlan | null> {
+    try {
+        const chatState = useChatStore.getState();
+        const conv = chatState.conversations.find((c) => c.id === p.conversationId);
+        if (!conv) return null;
+
+        const roster = (conv.sceneRoster ?? []).filter(Boolean);
+        if (roster.length === 0) return null;
+
+        const settings = useSettingsStore.getState();
+        const preset = settings.getActivePreset();
+        const engine = settings.getActiveEngine();
+        const personaId = resolvePersonaId(conv, p.history, settings.activePersonaId);
+        const persona = settings.personas.find((per) => per.id === personaId) ?? null;
+        const userName = persona?.name || 'the player';
+        const lorebook =
+            useLorebookStore.getState().activeLorebook ?? p.character.character_book ?? null;
+        const activeBranchIds = p.history.map((m) => m.id);
+
+        const [stack, latestThreads] = await Promise.all([
+            buildRetrievalStack({
+                character: p.character,
+                conversation: conv,
+                history: p.history,
+                activeBranchMessageIds: activeBranchIds,
+                personaName: persona?.name,
+                preset,
+                lorebook,
+                enableHierarchicalSummaries: settings.enableHierarchicalSummaries,
+                persistSticky: false,
+            }),
+            getLatestOpenThreads(p.conversationId, activeBranchIds).catch(() => null),
+        ]);
+
+        const dueToAppear = stack.canonOptions.dueToAppear;
+        const contract = buildGmPlannerContract({
+            roster,
+            userName,
+            dueToAppear,
+            openThreads: latestThreads?.threads,
+            openThreadsLine: latestThreads?.line,
+            arcNextBeat: conv.arc?.enabled !== false ? conv.arc?.nextBeat : undefined,
+        });
+
+        const payload = await buildAgentPayload({
+            stack,
+            character: p.character,
+            conversation: conv,
+            history: p.history,
+            preset,
+            engine,
+            persona,
+            provider: settings.activeProvider,
+            learnedBanList: chatState.getActiveBranchBanList(p.conversationId),
+            agentContract: contract,
+        });
+
+        const result = await backgroundAICall({
+            systemPrompt: '',
+            userPrompt: '',
+            messages: payload.messages,
+            cachePrefixLength: payload.stablePrefixLength,
+            temperature: 0.5,
+            maxTokens: 900,
+            disableReasoning: true,
+            thinkTagStrategy: 'strict-remove-blocks',
+            priority: 'background',
+        });
+        if (!result) return null;
+
+        const plan = parseGmPlan(result.content, p.afterMessageId, roster, {
+            dueToAppear,
+            maxSpeakers: settings.maxSceneSpeakers,
+        });
+        if (plan) {
+            console.log(`[GM] plan ready for ${p.afterMessageId}`);
+        }
+        return plan;
+    } catch (err) {
+        console.warn('[GM] planNextBeat failed:', err);
+        return null;
+    }
 }

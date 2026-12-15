@@ -6,6 +6,7 @@ import type {
     DirectedRelationship,
     LorebookEntry,
 } from '@/types';
+import type { GmPlan } from '@/lib/ai/gm-plan';
 import {
     saveConversation,
     patchConversation,
@@ -69,6 +70,7 @@ interface ChatState {
     appendRpJournal: (conversationId: string, character: string, note: string) => void;
     setRpJournalForCharacter: (conversationId: string, character: string, notes: string[]) => void;
     setWorldEntries: (conversationId: string, entries: LorebookEntry[]) => void;
+    setGmPlan: (conversationId: string, plan: GmPlan | undefined) => void;
     setMomentumNudge: (conversationId: string, nudge: string | undefined) => void;
     setHistoryCut: (conversationId: string, messageId: string | undefined) => void;
     /** Single write for both history-window fields. Pass only the ones that changed. */
@@ -784,6 +786,23 @@ export const useChatStore = create<ChatState>()((set, get) => ({
                         ...c,
                         worldEntries: entries,
                         updatedAt: new Date(),
+                    };
+                    return conversationToUpdate;
+                }
+                return c;
+            }),
+        }));
+        if (conversationToUpdate) saveConversation(conversationToUpdate).catch(notifyWriteError);
+    },
+
+    setGmPlan: (conversationId, plan) => {
+        let conversationToUpdate: Conversation | undefined;
+        set((state) => ({
+            conversations: state.conversations.map((c) => {
+                if (c.id === conversationId) {
+                    conversationToUpdate = {
+                        ...c,
+                        gmPlan: plan,
                     };
                     return conversationToUpdate;
                 }

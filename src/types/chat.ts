@@ -1,5 +1,6 @@
 // Chat and conversation types
 import type { BatchWaitStep } from '@/lib/ai/openrouter-batch';
+import type { GmPlan } from '@/lib/ai/gm-plan';
 import type { LorebookEntry } from './character';
 import type { CharacterRef } from './scene';
 
@@ -73,6 +74,9 @@ export interface SceneEnsembleInfo {
     directions: { name: string; direction?: string }[];
     sceneGoal?: string;
     narrationHint?: string;
+    pressure?: string;
+    threads?: string[];
+    introduce?: string;
     userName?: string;
 }
 
@@ -118,6 +122,8 @@ export interface Conversation {
     arcRevision?: number;
     activeStoryStateRevisionId?: string; // denormalized active-branch cache
     directedSceneSuggestionDismissed?: boolean;
+    /** Pre-computed background GM plan for the next unified MJ beat (keyed by forMessageId). */
+    gmPlan?: GmPlan;
     /** User choices for ambiguous scene names, keyed by normalized display name. */
     sceneCharacterOverrides?: Record<string, CharacterRef>;
     createdAt: Date;

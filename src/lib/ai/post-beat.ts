@@ -20,6 +20,7 @@ import { resolveConversationWork, nameMatchesText } from '@/lib/ai/canon-context
 import { fetchCharacterDossier } from '@/lib/ai/canon-retrieval';
 import { detectStall, buildMomentumNudge } from '@/lib/ai/momentum';
 import { analyzeAndUpdateRelationships } from '@/lib/ai/relationship-analyst';
+import { planNextBeat } from '@/lib/ai/gm-plan';
 
 export interface PostBeatParams {
     character: CharacterCard;
@@ -138,5 +139,41 @@ export function runPostBeatAnalyses(params: PostBeatParams): void {
             speakerNames,
             supersededMessageId
         ).catch((e) => console.error('[Relationships] analysis failed', e));
+    }
+
+    // ===== Mode MJ (unified): pre-compute the next beat's GM plan in the background while
+    // the player reads. Runs on regenerations too (outside `skipBeatAnalyses`), never during
+    // impersonation or on empty replies. =====
+    if (finalContent && !isImpersonation) {
+        const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
+        if (conv?.sceneMode && (conv.sceneStyle ?? 'turns') === 'unified') {
+            const storeMessages = useChatStore.getState().messages;
+            const beatHistory = storeMessages.some((m) => m.id === targetId)
+                ? storeMessages
+                : [
+                      ...history,
+                      {
+                          id: targetId,
+                          conversationId,
+                          parentId: history[history.length - 1]?.id ?? null,
+                          role: 'assistant' as const,
+                          content: finalContent,
+                          isActiveBranch: true,
+                          createdAt: new Date(),
+                          messageOrder: history.length + 1,
+                          regenerationIndex: 0,
+                      },
+                  ];
+            planNextBeat({
+                character,
+                conversationId,
+                afterMessageId: targetId,
+                history: beatHistory,
+            })
+                .then((plan) => {
+                    if (plan) useChatStore.getState().setGmPlan(conversationId, plan);
+                })
+                .catch((e) => console.warn('[GM] plan persistence failed:', e));
+        }
     }
 }

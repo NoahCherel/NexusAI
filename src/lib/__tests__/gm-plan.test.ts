@@ -1,4 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/lib/ai/background-ai', () => ({
+    backgroundAICall: vi.fn(),
+}));
+
+vi.mock('@/lib/db', () => ({
+    saveConversation: vi.fn(async () => undefined),
+    getCanonDossiersByWork: vi.fn(async () => []),
+    getArcOutline: vi.fn(async () => undefined),
+    getSummariesByConversation: vi.fn(async () => []),
+}));
+
+import { backgroundAICall } from '@/lib/ai/background-ai';
+import { getSummariesByConversation } from '@/lib/db';
 import {
     buildGmPlannerContract,
     freshPlan,
@@ -6,11 +20,16 @@ import {
     GM_PLAN_MAX_STRING,
     GM_PLAN_MAX_THREADS,
     parseGmPlan,
+    planNextBeat,
     planToEnsemble,
     resolveUnifiedDecision,
     type GmPlan,
 } from '@/lib/ai/gm-plan';
 import { applySceneChange, type DirectorDecision } from '@/lib/ai/scene-orchestrator';
+import { useChatStore } from '@/stores/chat-store';
+import { useSettingsStore } from '@/stores/settings-store';
+import type { CharacterCard } from '@/types/character';
+import type { Conversation, Message } from '@/types/chat';
 
 describe('gm-plan (Task M1)', () => {
     it('parseGmPlan returns null on garbage', () => {
@@ -205,5 +224,146 @@ describe('resolveUnifiedDecision & roster safety', () => {
         const decision = await resolveUnifiedDecision(samplePlan, async () => ({ speakers: [] }));
         const nextRoster = applySceneChange(['Rukia', 'Renji'], decision.sceneChange);
         expect(nextRoster).toEqual(['Rukia', 'Renji', 'Chad', 'Urahara']);
+    });
+});
+
+describe('planNextBeat (Task M2)', () => {
+    const testCard: CharacterCard = {
+        id: 'card-gm',
+        name: 'BleachRPG',
+        description: 'Urban fantasy RPG.',
+        personality: 'Vivid.',
+        scenario: 'Karakura Town at night.',
+        first_mes: '',
+        mes_example: '',
+    };
+
+    const testHistory: Message[] = [
+        {
+            id: 'm1',
+            conversationId: 'conv-gm',
+            parentId: null,
+            role: 'user',
+            content: 'I step onto the bridge.',
+            isActiveBranch: true,
+            createdAt: new Date(0),
+            messageOrder: 1,
+            regenerationIndex: 0,
+        },
+        {
+            id: 'm2',
+            conversationId: 'conv-gm',
+            parentId: 'm1',
+            role: 'assistant',
+            content: 'Rukia tightens her grip on the hilt.',
+            isActiveBranch: true,
+            createdAt: new Date(1),
+            messageOrder: 2,
+            regenerationIndex: 0,
+        },
+    ];
+
+    beforeEach(() => {
+        vi.mocked(backgroundAICall).mockReset();
+        vi.mocked(getSummariesByConversation).mockResolvedValue([]);
+        useSettingsStore.setState({
+            apiKeys: [{ provider: 'nanogpt', encryptedKey: 'enc-nano', isValid: true }],
+            enableHierarchicalSummaries: false,
+            useCanonCodex: false,
+            maxSceneSpeakers: 5,
+            personas: [{ id: 'p1', name: 'Noah', bio: 'Traveler' }],
+            activePersonaId: 'p1',
+        });
+        useChatStore.setState({
+            conversations: [
+                {
+                    id: 'conv-gm',
+                    characterId: testCard.id,
+                    title: 'GM test',
+                    sceneMode: true,
+                    sceneStyle: 'unified',
+                    sceneRoster: ['Rukia', 'Renji'],
+                    createdAt: new Date(0),
+                    updatedAt: new Date(0),
+                } as Conversation,
+            ],
+            messages: testHistory,
+        });
+    });
+
+    it('planNextBeat returns null and does not throw when the route fails', async () => {
+        vi.mocked(backgroundAICall).mockResolvedValueOnce(null);
+        await expect(
+            planNextBeat({
+                character: testCard,
+                conversationId: 'conv-gm',
+                afterMessageId: 'm2',
+                history: testHistory,
+            })
+        ).resolves.toBeNull();
+
+        vi.mocked(backgroundAICall).mockRejectedValueOnce(new Error('network down'));
+        await expect(
+            planNextBeat({
+                character: testCard,
+                conversationId: 'conv-gm',
+                afterMessageId: 'm2',
+                history: testHistory,
+            })
+        ).resolves.toBeNull();
+    });
+
+    it('works with only a NanoGPT key and forwards dated open threads', async () => {
+        vi.mocked(getSummariesByConversation).mockResolvedValueOnce([
+            {
+                id: 'sec-1',
+                conversationId: 'conv-gm',
+                level: 1,
+                messageRange: [0, 50],
+                content: 'Earlier events.',
+                keyFacts: [],
+                childIds: [],
+                createdAt: 1,
+                anchorMessageId: 'm2',
+                openThreads: ['Recover the stolen crest', 'Warn Captain Ukitake'],
+            },
+        ]);
+        vi.mocked(backgroundAICall).mockResolvedValueOnce({
+            content: JSON.stringify({
+                sceneGoal: 'Raise the stakes on the bridge.',
+                agendas: [
+                    { name: 'Rukia', intent: 'Will reveal the ward if the player hesitates.' },
+                ],
+                pressure: 'The river fog thickens as a Hollow howls downstream.',
+                threads: ['Recover the stolen crest'],
+            }),
+            usedModel: 'deepseek-v4',
+            usedProvider: 'nanogpt',
+        });
+
+        const plan = await planNextBeat({
+            character: testCard,
+            conversationId: 'conv-gm',
+            afterMessageId: 'm2',
+            history: testHistory,
+        });
+
+        expect(plan).not.toBeNull();
+        expect(plan!.forMessageId).toBe('m2');
+        expect(plan!.agendas).toEqual([
+            { name: 'Rukia', intent: 'Will reveal the ward if the player hesitates.' },
+        ]);
+        expect(plan!.pressure).toBe('The river fog thickens as a Hollow howls downstream.');
+        expect(plan!.threads).toEqual(['Recover the stolen crest']);
+
+        expect(vi.mocked(backgroundAICall)).toHaveBeenCalledTimes(1);
+        const call = vi.mocked(backgroundAICall).mock.calls[0][0];
+        expect(call.apiKey).toBeUndefined();
+        expect(call.disableReasoning).toBe(true);
+        expect(call.priority).toBe('background');
+        const contractMsg = call.messages?.at(-1)?.content ?? '';
+        expect(contractMsg).toContain(
+            'Open threads (as of messages 1-50; some may have been resolved since): Recover the stolen crest; Warn Captain Ukitake'
+        );
     });
 });
