@@ -577,6 +577,42 @@ function rangeLabel(range: [number, number]): string {
     return `messages ${range[0] + 1}-${range[1]}`;
 }
 
+/** Shared dated open-threads line used by both the Chronicle and the GM planner. */
+export function formatOpenThreadsLine(range: [number, number], threads: string[]): string {
+    return `Open threads (as of ${rangeLabel(range)}; some may have been resolved since): ${threads.join('; ')}`;
+}
+
+/**
+ * Latest on-branch L1 or L2 open threads for a conversation, already formatted with its
+ * dated range label for the GM planner (Lot M).
+ */
+export async function getLatestOpenThreads(
+    conversationId: string,
+    activeBranchMessageIds?: string[]
+): Promise<{ line: string; threads: string[] } | null> {
+    const all = await getSummariesByConversation(conversationId);
+    if (all.length === 0) return null;
+    const branchSet =
+        activeBranchMessageIds && activeBranchMessageIds.length > 0
+            ? new Set(activeBranchMessageIds)
+            : null;
+    const eligible = all.filter(
+        (s) =>
+            (s.level === 1 || s.level === 2) &&
+            s.openThreads &&
+            s.openThreads.length > 0 &&
+            (!branchSet || isSummaryOnBranch(s, branchSet))
+    );
+    if (eligible.length === 0) return null;
+    eligible.sort((a, b) => b.messageRange[1] - a.messageRange[1] || a.level - b.level);
+    const latest = eligible[0];
+    const threads = latest.openThreads!;
+    return {
+        line: formatOpenThreadsLine(latest.messageRange, threads),
+        threads,
+    };
+}
+
 /**
  * Does `outer` fully contain `inner`? Coverage is decided on ranges, not by walking
  * `childIds`: the old two-hop lookup (Arc → Section → Fragment) silently reported "not
@@ -758,7 +794,7 @@ export async function buildChronicle(
         .filter((s) => s.openThreads && s.openThreads.length > 0)
         .sort((a, b) => b.messageRange[1] - a.messageRange[1] || a.level - b.level)[0];
     const openThreadsLine = latestWithThreads?.openThreads?.length
-        ? `Open threads (as of ${rangeLabel(latestWithThreads.messageRange)}; some may have been resolved since): ${latestWithThreads.openThreads.join('; ')}`
+        ? formatOpenThreadsLine(latestWithThreads.messageRange, latestWithThreads.openThreads)
         : undefined;
     let includeThreads: string | undefined;
     if (openThreadsLine) {
