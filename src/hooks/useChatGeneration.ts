@@ -32,12 +32,16 @@ import { freshPlan, planToEnsemble, resolveUnifiedDecision } from '@/lib/ai/gm-p
 import { NANOGPT_USAGE_REFRESH_EVENT } from '@/lib/ai/nanogpt-usage';
 import { countTokens } from '@/lib/tokenizer';
 import { extractUsageSentinel } from '@/lib/ai/usage-sentinel';
+import type { BatchWaitStep } from '@/lib/ai/batch-client';
 import {
-    BatchUnsupportedError,
-    submitBatchReply,
-    waitForBatchReply,
-    type BatchWaitStep,
-} from '@/lib/ai/batch-client';
+    patchMessageBatch,
+    postChat,
+    postProcessReply,
+    readChatStream,
+    resumeBatchReply,
+    runBatchedGeneration,
+    stitchContinuation,
+} from '@/lib/ai/chat-transport';
 import { isBatchModel, stripBatchSuffix } from '@/lib/ai/openrouter-batch';
 import type { PostBeatParams } from '@/lib/ai/post-beat';
 import { resolveBackgroundRoute } from '@/lib/ai/background-ai';
@@ -133,145 +137,6 @@ export function useChatGeneration({
 
     type BatchInfo = NonNullable<CAMessage['batch']>;
 
-    /**
-     * Merge a patch into a message's `batch` field. No-op when the message has no batch yet
-     * (unless the patch brings the id). `persist: false` for step ticks, which are transient.
-     */
-    const patchMessageBatch = (
-        messageId: string,
-        patch: Partial<BatchInfo>,
-        persist = true
-    ): void => {
-        const current = useChatStore.getState().messages.find((m) => m.id === messageId)?.batch;
-        if (!current && !patch.id) return;
-        updateMessage(messageId, { batch: { ...current, ...patch } as BatchInfo }, { persist });
-    };
-
-    /**
-     * OpenRouter Batch mode, shared by the visible reply and the impersonation draft:
-     * submit, then wait. Resolves `null` when the model cannot batch (rejected at submit or
-     * failed at validation — nothing billed): the caller runs the same request live.
-     * Aborts and terminal failures propagate.
-     */
-    const runBatchedGeneration = async (params: {
-        body: Record<string, unknown>;
-        customId: string;
-        signal: AbortSignal;
-        onSubmitted: (batchId: string, submittedAt: number) => void;
-        onStep: (step: BatchWaitStep) => void;
-        /** Suffix of the fallback toast, e.g. « réponse générée en direct ». */
-        fallbackNotice: string;
-    }): Promise<Awaited<ReturnType<typeof waitForBatchReply>> | null> => {
-        try {
-            const { batchId } = await submitBatchReply(
-                { ...params.body, customId: params.customId },
-                params.signal
-            );
-            const submittedAt = Date.now();
-            params.onSubmitted(batchId, submittedAt);
-            return await waitForBatchReply({
-                apiKey: currentApiKey!,
-                batchId,
-                submittedAt,
-                signal: params.signal,
-                onStep: params.onStep,
-            });
-        } catch (error) {
-            if (!(error instanceof BatchUnsupportedError)) throw error;
-            notifyError(
-                'Batch OpenRouter indisponible pour ce modèle',
-                `${error.message} — ${params.fallbackNotice}.`
-            );
-            return null;
-        }
-    };
-
-    /**
-     * Shared tail of a generated reply, live or batched: thinking extraction, the speaker's
-     * own "Name: " prefix (Scene Mode histories carry them, so models imitate the pattern),
-     * and the <scratchpad> working memory, which is stored on the conversation.
-     */
-    const postProcessReply = (
-        raw: string,
-        speakerName?: string,
-        provider: string = activeProvider
-    ): { content: string; thought: string | null } => {
-        const parsed = normalizeCoT(raw, provider);
-        let content = parsed.content;
-        if (speakerName) {
-            const escaped = speakerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            content = content.replace(new RegExp(`^\\s*${escaped}\\s*:\\s*`), '');
-        }
-        const scratchpadMatch = content.match(/<scratchpad>([\s\S]*?)<\/scratchpad>/i);
-        if (scratchpadMatch) {
-            if (activeConversationId) {
-                useChatStore
-                    .getState()
-                    .updateScratchpad(activeConversationId, scratchpadMatch[1].trim());
-            }
-            content = content.replace(/<scratchpad>[\s\S]*?<\/scratchpad>/i, '').trim();
-        }
-        return { content, thought: parsed.thought };
-    };
-
-    /**
-     * OpenRouter Batch mode, after a reload: finish a reply whose batch was still pending.
-     * The generation options are gone (supersededMessageId, beatPrefix, prefill), so this is
-     * the plain version of the live tail — attribution falls back to the message's speaker.
-     */
-    const resumeBatchReply = async (
-        msg: CAMessage,
-        batch: NonNullable<CAMessage['batch']>
-    ): Promise<void> => {
-        if (!currentApiKey || !character) return;
-        const conversationId = msg.conversationId;
-        try {
-            const result = await waitForBatchReply({
-                apiKey: currentApiKey,
-                batchId: batch.id,
-                submittedAt: batch.submittedAt,
-                onStep: (step) => patchMessageBatch(msg.id, { step }, false),
-            });
-            const finalResult = postProcessReply(
-                result.content,
-                msg.speaker?.kind === 'character' ? msg.speaker.name : undefined,
-                'openrouter'
-            );
-            if (result.usage.cost && result.usage.cost > 0) {
-                useSettingsStore.getState().addWeeklySpend(result.usage.cost);
-            }
-            updateMessage(msg.id, {
-                content: finalResult.content,
-                thought: finalResult.thought || result.reasoning || undefined,
-                usage: result.usage,
-                error: undefined,
-                batch: { ...batch, status: 'completed', step: undefined },
-            });
-            const history = useChatStore
-                .getState()
-                .getActiveBranchMessages(conversationId)
-                .filter((m) => m.messageOrder < msg.messageOrder);
-            runPostBeat({
-                character,
-                conversationId,
-                finalContent: finalResult.content,
-                targetId: msg.id,
-                history,
-                isImpersonation: false,
-                skipBeatAnalyses: false,
-                speakerNames: [
-                    msg.speaker?.kind === 'character' ? msg.speaker.name : character.name,
-                ],
-            });
-        } catch (error) {
-            console.error('[Batch] resume failed', error);
-            updateMessage(msg.id, {
-                batch: { ...batch, status: 'failed', step: undefined },
-                error: error instanceof Error ? error.message : 'Reprise du batch impossible.',
-            });
-        }
-    };
-
     // OpenRouter Batch mode: a reload must not pay for a new batch. Resume polling the
     // pending ones of the open conversation; a live call registers its id first, so the two
     // paths never poll the same batch twice.
@@ -292,7 +157,9 @@ export function useChatGeneration({
                 continue;
             }
             awaitedBatches.add(msg.id);
-            resumeBatchReply(msg, batch).finally(() => awaitedBatches.delete(msg.id));
+            resumeBatchReply({ msg, batch, apiKey: currentApiKey, character, runPostBeat }).finally(
+                () => awaitedBatches.delete(msg.id)
+            );
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeConversationId, currentApiKey, character, messages]);
@@ -543,6 +410,7 @@ export function useChatGeneration({
                 };
                 try {
                     const result = await runBatchedGeneration({
+                        apiKey: currentApiKey!,
                         body: requestBody,
                         customId: targetId,
                         signal: requestController.signal,
@@ -579,69 +447,27 @@ export function useChatGeneration({
             }
 
             if (!batchDone) {
-                const response = await fetch('/api/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(requestBody),
-                    signal: requestController.signal,
-                });
-
-                if (!response.ok) {
-                    const errorData = await response.json().catch(() => ({}));
-                    throw new Error(
-                        errorData.error || `API Error: ${response.status} ${response.statusText}`
-                    );
-                }
-
-                const reader = response.body?.getReader();
-                if (!reader) throw new Error('No reader');
-
-                const decoder = new TextDecoder();
+                const response = await postChat(requestBody, requestController.signal);
 
                 // An explicit prefill (the continue path) is the message's own text: the
                 // stream continues AFTER it. Always maintain `fullContent`.
                 fullContent = initialContent;
 
-                // STREAMING HOT PATH: throttle the store flush (~20/s) and NEVER write
-                // IndexedDB per chunk — a put of the whole growing message per token is
+                // STREAMING HOT PATH: the store is refreshed at the parse rate (~20/s) and
+                // IndexedDB NEVER per chunk — a put of the whole growing message per token is
                 // quadratic I/O. The single persisted write happens after the stream ends
                 // (and on the error/abort paths below).
-                let lastFlushAt = 0;
-                const flushStreamed = (force = false) => {
-                    const now = Date.now();
-                    if (!force && now - lastFlushAt < 50) return;
-                    lastFlushAt = now;
+                await readChatStream(response, (raw) => {
+                    const split = splitStreamedReply(raw, activeProvider);
+                    fullContent = initialContent + split.visible;
+                    assistantThought = split.thought;
+                    usage = split.usage;
                     updateMessage(
                         targetId,
                         { content: fullContent, thought: assistantThought || undefined },
                         { persist: false }
                     );
-                };
-
-                // Parse the whole stream received so far (a <think> split across network chunks
-                // leaked into the reply when chunks were parsed one by one), at the flush rate:
-                // re-reading a long reasoning stream on every token would be quadratic.
-                let raw = '';
-                let lastParseAt = 0;
-                const parseRaw = () => {
-                    const split = splitStreamedReply(raw, activeProvider);
-                    fullContent = initialContent + split.visible;
-                    assistantThought = split.thought;
-                    usage = split.usage;
-                };
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-
-                    raw += decoder.decode(value, { stream: true });
-                    const now = Date.now();
-                    if (now - lastParseAt < 50) continue;
-                    lastParseAt = now;
-                    parseRaw();
-                    flushStreamed(true);
-                }
-                parseRaw();
-                flushStreamed(true);
+                });
             }
 
             // NanoGPT quota was just consumed by this generation — ask the usage badge/panel to
@@ -650,23 +476,11 @@ export function useChatGeneration({
                 window.dispatchEvent(new Event(NANOGPT_USAGE_REFRESH_EVENT));
             }
 
-            // Continue-in-place: strip the overlap between the end of the original message
-            // and the start of the continuation (models often re-emit the last sentence —
-            // or the whole message — despite the instruction).
             if (continuing) {
-                let streamed = fullContent.slice(initialContent.length);
-                const maxOverlap = Math.min(initialContent.length, streamed.length);
-                for (let n = maxOverlap; n >= 12; n--) {
-                    if (streamed.startsWith(initialContent.slice(-n))) {
-                        streamed = streamed.slice(n);
-                        break;
-                    }
-                }
-                const needsSpace =
-                    streamed.length > 0 &&
-                    !/\s$/.test(initialContent) &&
-                    !/^[\s.,;:!?…»)"'\]]/.test(streamed);
-                fullContent = initialContent + (needsSpace ? ' ' : '') + streamed;
+                fullContent = stitchContinuation(
+                    initialContent,
+                    fullContent.slice(initialContent.length)
+                );
             }
 
             // Extract the trailing usage sentinel (provider-reported token accounting). A
@@ -678,10 +492,12 @@ export function useChatGeneration({
                 activeProvider === 'openrouter' && !batchDone && !!sampler.useFlexTier;
 
             // Final parse: thinking, speaker prefix, scratchpad.
-            const finalResult = postProcessReply(
-                fullContent,
-                options.speaker?.kind === 'character' ? options.speaker.name : undefined
-            );
+            const finalResult = postProcessReply(fullContent, {
+                provider: activeProvider,
+                conversationId: activeConversationId,
+                speakerName:
+                    options.speaker?.kind === 'character' ? options.speaker.name : undefined,
+            });
             const finalContent = finalResult.content;
 
             // Weekly OpenRouter budget: accumulate the REAL accounted cost (never the
@@ -1260,6 +1076,7 @@ export function useChatGeneration({
                     let submittedAt = 0;
                     try {
                         const result = await runBatchedGeneration({
+                            apiKey: currentApiKey!,
                             body: requestBody,
                             customId: crypto.randomUUID(),
                             signal: controller.signal,
@@ -1289,27 +1106,9 @@ export function useChatGeneration({
                 }
 
                 if (!batchDone) {
-                    const response = await fetch('/api/chat', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(requestBody),
-                        signal: controller.signal,
-                    });
-
-                    if (!response.ok) throw new Error('Impersonation failed');
-
-                    const reader = response.body?.getReader();
-                    if (!reader) throw new Error('No reader');
-                    const decoder = new TextDecoder();
-
-                    while (true) {
-                        const { done, value } = await reader.read();
-                        if (done) break;
-                        const chunk = decoder.decode(value, { stream: true });
-                        // We must accumulate the raw text first, because chunk-based parsing
-                        // of thoughts split across chunks is unreliable.
-                        generatedText += chunk;
-                    }
+                    generatedText = await readChatStream(
+                        await postChat(requestBody, controller.signal)
+                    );
                 }
             } finally {
                 if (abortControllerRef.current === controller) abortControllerRef.current = null;
