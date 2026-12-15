@@ -169,7 +169,9 @@ describe('extractStoryDevelopments', () => {
         });
         vi.mocked(backgroundAICall).mockResolvedValueOnce({
             content: JSON.stringify({
-                characterNotes: [{ character: 'Rukia', note: 'A perdu son sabre dans la rivière.' }],
+                characterNotes: [
+                    { character: 'Rukia', note: 'A perdu son sabre dans la rivière.' },
+                ],
                 world: [
                     {
                         title: 'Pont de Cendre',

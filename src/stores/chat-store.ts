@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import type { Message, Conversation, ArcCompass, DirectedRelationship, LorebookEntry } from '@/types';
+import type {
+    Message,
+    Conversation,
+    ArcCompass,
+    DirectedRelationship,
+    LorebookEntry,
+} from '@/types';
 import {
     saveConversation,
     patchConversation,

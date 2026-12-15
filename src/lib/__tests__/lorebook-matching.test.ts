@@ -94,10 +94,14 @@ describe('lexical lorebook matching (model-free)', () => {
             ],
         };
 
-        const active = getActiveLorebookEntries([makeMsg('m1', 'Ils approchent la Citadelle.')], lorebook, {
-            recursive: true,
-            tokenBudget: 2000,
-        });
+        const active = getActiveLorebookEntries(
+            [makeMsg('m1', 'Ils approchent la Citadelle.')],
+            lorebook,
+            {
+                recursive: true,
+                tokenBudget: 2000,
+            }
+        );
 
         expect(active.map((e) => e.content)).toEqual(
             expect.arrayContaining([
