@@ -20,7 +20,12 @@ import { decryptApiKey } from '@/lib/crypto';
 import { normalizeCoT, splitStreamedReply } from '@/lib/ai/cot-middleware';
 import { buildConversationPayload } from '@/lib/ai/payload-builder';
 import { resolveActiveLorebookEntries } from '@/lib/ai/rag-service';
-import { extractLorebookEntries, extractRpDevelopments } from '@/lib/lorebook-extractor';
+import {
+    applyWorldUpserts,
+    consolidateJournal,
+    extractStoryDevelopments,
+    JOURNAL_CONSOLIDATE_THRESHOLD,
+} from '@/lib/lorebook-extractor';
 import { directorDecide, applySceneChange } from '@/lib/ai/scene-orchestrator';
 import { NANOGPT_USAGE_REFRESH_EVENT } from '@/lib/ai/nanogpt-usage';
 import { countTokens } from '@/lib/tokenizer';
@@ -1009,31 +1014,72 @@ export function useChatGeneration({
         if (lorebookAutoExtract && messages.length > 0) {
             const lastAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
             if (lastAssistantMsg?.content) {
-                if (isCanonCard) {
-                    const convId = activeConversationId;
-                    extractRpDevelopments(lastAssistantMsg.content, character.canonCast || [])
-                        .then((devs) => {
-                            const { appendRpJournal } = useChatStore.getState();
-                            for (const d of devs) appendRpJournal(convId, d.character, d.note);
-                        })
-                        .catch((err) => console.error('RP journal extraction failed:', err));
-                } else if (activeLorebook) {
-                    const existingKeys = activeLorebook.entries.flatMap((e) => e.keys);
-                    extractLorebookEntries(lastAssistantMsg.content, existingKeys)
-                        .then((newEntries) => {
-                            if (newEntries.length > 0) {
-                                const { addSuggestions } = useLorebookStore.getState();
-                                addSuggestions(
-                                    newEntries.map((e) => ({
-                                        keys: e.keys,
-                                        content: e.content,
-                                        category: e.category,
-                                    }))
-                                );
+                const convId = activeConversationId;
+                const currentConv = useChatStore
+                    .getState()
+                    .conversations.find((c) => c.id === convId);
+                const roster = Array.from(
+                    new Set(
+                        [
+                            character.name,
+                            ...(character.canonCast ?? []),
+                            ...(currentConv?.sceneRoster ?? []),
+                        ].filter(Boolean)
+                    )
+                );
+                const userName =
+                    personas.find((p) => p.id === activePersonaId)?.name || 'the player';
+                const cardKnown = (activeLorebook?.entries ?? [])
+                    .map((e) => e.keys[0]?.trim())
+                    .filter((k): k is string => Boolean(k));
+                const excludeNames = [...roster, userName];
+
+                extractStoryDevelopments(lastAssistantMsg.content, {
+                    roster,
+                    userName,
+                    existing: currentConv?.worldEntries ?? [],
+                    cardKnown,
+                })
+                    .then(async (devs) => {
+                        const store = useChatStore.getState();
+                        if (isCanonCard && devs.characterNotes.length > 0) {
+                            const touchedCharacters = new Set<string>();
+                            for (const d of devs.characterNotes) {
+                                store.appendRpJournal(convId, d.character, d.note);
+                                touchedCharacters.add(d.character);
                             }
-                        })
-                        .catch((err) => console.error('Lorebook extraction failed:', err));
-                }
+                            for (const charName of touchedCharacters) {
+                                const latestConv = useChatStore
+                                    .getState()
+                                    .conversations.find((c) => c.id === convId);
+                                const notes = latestConv?.rpJournal?.[charName] ?? [];
+                                if (notes.length > JOURNAL_CONSOLIDATE_THRESHOLD) {
+                                    const consolidated = await consolidateJournal(charName, notes);
+                                    if (consolidated) {
+                                        useChatStore
+                                            .getState()
+                                            .setRpJournalForCharacter(
+                                                convId,
+                                                charName,
+                                                consolidated
+                                            );
+                                    }
+                                }
+                            }
+                        }
+                        if (devs.world.length > 0) {
+                            const latestConv = useChatStore
+                                .getState()
+                                .conversations.find((c) => c.id === convId);
+                            const updated = applyWorldUpserts(
+                                latestConv?.worldEntries ?? [],
+                                devs.world,
+                                excludeNames
+                            );
+                            useChatStore.getState().setWorldEntries(convId, updated);
+                        }
+                    })
+                    .catch((err) => console.error('Story developments extraction failed:', err));
             }
         }
 
