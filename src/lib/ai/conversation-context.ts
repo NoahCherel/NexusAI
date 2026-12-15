@@ -117,6 +117,7 @@ export async function buildRetrievalStack(
         userPersonaName: personaName,
         tokenBudget: preset?.lorebookTokenBudget ?? 2000,
         extraScanText: canonScanText || undefined,
+        extraEntries: conversation?.worldEntries,
     });
 
     let chronicle: RetrievalStack['chronicle'];

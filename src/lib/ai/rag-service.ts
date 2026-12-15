@@ -47,6 +47,11 @@ export async function resolveActiveLorebookEntries(options: {
      * even if no recent message names it.
      */
     extraScanText?: string;
+    /**
+     * Extra conversation-scoped world entries evaluated AFTER the card's own lorebook
+     * entries so author-written card entries keep priority under `tokenBudget`.
+     */
+    extraEntries?: LorebookEntry[];
 }): Promise<LorebookEntry[]> {
     const {
         messages,
@@ -56,18 +61,49 @@ export async function resolveActiveLorebookEntries(options: {
         userPersonaName,
         tokenBudget,
         extraScanText,
+        extraEntries,
     } = options;
 
     if (!(preset?.useLorebooks ?? true)) return [];
 
-    return getActiveLorebookEntries(messages, lorebook ?? undefined, {
+    const effectiveBudget = tokenBudget ?? 500;
+    const cardActive = getActiveLorebookEntries(messages, lorebook ?? undefined, {
         scanDepth: preset?.lorebookScanDepth,
-        tokenBudget,
+        tokenBudget: effectiveBudget,
         recursive: preset?.lorebookRecursiveScanning,
         characterName,
         userPersonaName,
         extraScanText,
     });
+
+    if (!extraEntries || extraEntries.length === 0) return cardActive;
+
+    const usedTokens = cardActive.reduce((sum, e) => sum + countTokens(e.content), 0);
+    const remainingBudget = effectiveBudget - usedTokens;
+    if (remainingBudget <= 0) return cardActive;
+
+    const worldScanText =
+        [
+            extraScanText,
+            ...(preset?.lorebookRecursiveScanning ? cardActive.map((e) => e.content) : []),
+        ]
+            .filter(Boolean)
+            .join('\n') || undefined;
+
+    const worldActive = getActiveLorebookEntries(
+        messages,
+        { entries: extraEntries },
+        {
+            scanDepth: preset?.lorebookScanDepth,
+            tokenBudget: remainingBudget,
+            recursive: preset?.lorebookRecursiveScanning,
+            characterName,
+            userPersonaName,
+            extraScanText: worldScanText,
+        }
+    );
+
+    return [...cardActive, ...worldActive];
 }
 
 // ============================================

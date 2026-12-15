@@ -42,9 +42,12 @@ export enum LorebookCategory {
 }
 
 export interface LorebookEntry {
+    title?: string;
     keys: string[];
     content: string;
     enabled: boolean;
+    source?: 'auto' | 'manual';
+    updatedAt?: number;
     insertion_order?: number;
     case_sensitive?: boolean;
     priority?: number;

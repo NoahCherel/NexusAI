@@ -6,16 +6,18 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import type { MemorySummary } from '@/types/rag';
-import type { SceneBeatRecord, StoryState } from '@/types';
+import type { Conversation, LorebookEntry, SceneBeatRecord, StoryState } from '@/types';
 
 vi.mock('@/stores', () => ({ useChatStore: {}, useCharacterStore: {} }));
 vi.mock('@/lib/db', () => ({ getSummariesByConversation: vi.fn(), saveSummary: vi.fn() }));
 vi.mock('@/components/ui/api-notification', () => ({ useNotificationStore: {} }));
 
 import {
+    extractImportedWorldEntries,
     redactSceneBeatForSharing,
     redactStoryStateForSharing,
     remapSummariesForImport,
+    serializeConversationForExport,
 } from '@/lib/conversation-transfer';
 
 function summary(
@@ -241,5 +243,35 @@ describe('directed V2 sharing privacy', () => {
         expect(shared.intents).toEqual([]);
         expect(shared.provisionalProfiles).toEqual([]);
         expect(shared.audit?.issues[0].message).toBe('positivity-bias');
+    });
+});
+
+describe('conversation worldEntries export/import', () => {
+    it('worldEntries survive export/import', () => {
+        const entries: LorebookEntry[] = [
+            {
+                title: 'Guilde des Horlogers',
+                keys: ['horlogers', 'guilde'],
+                content: 'Contrôle le quartier nord et vend des clés mécaniques.',
+                enabled: true,
+                source: 'auto',
+                updatedAt: 1700000000000,
+            },
+        ];
+        const conv: Conversation = {
+            id: 'conv-1',
+            characterId: 'char-1',
+            title: 'Chroniques',
+            worldEntries: entries,
+            createdAt: new Date(0),
+            updatedAt: new Date(0),
+        };
+
+        const exported = JSON.parse(
+            JSON.stringify(serializeConversationForExport(conv, []))
+        ) as Partial<Conversation>;
+        const restored = extractImportedWorldEntries(exported);
+
+        expect(restored).toEqual(entries);
     });
 });

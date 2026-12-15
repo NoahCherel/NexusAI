@@ -1098,9 +1098,10 @@ export function useChatGeneration({
             const activePreset = getActivePreset();
             const activePersona = personas.find((p) => p.id === activePersonaId);
 
-            // 1. Context — keyword-only lorebook scan via the shared resolver. NOTE: the
-            // historical impersonation budget (preset value or the scanner's own default)
-            // is kept as-is.
+            const impConv = conversations.find((c) => c.id === activeConversationId);
+            const impMem = [...(impConv?.notes || []), ...(character.longTermMemory || [])];
+
+            // 1. Context — lexical lorebook scan via the shared resolver (card + conversation world entries).
             const activeEntries = await resolveActiveLorebookEntries({
                 messages,
                 lorebook: activeLorebook,
@@ -1108,10 +1109,8 @@ export function useChatGeneration({
                 characterName: character.name,
                 userPersonaName: activePersona?.name,
                 tokenBudget: activePreset?.lorebookTokenBudget,
+                extraEntries: impConv?.worldEntries,
             });
-
-            const impConv = conversations.find((c) => c.id === activeConversationId);
-            const impMem = [...(impConv?.notes || []), ...(character.longTermMemory || [])];
 
             // Unified assembly with the INVERTED contract (mode: 'impersonate'): the builder
             // strips "Do not speak for <user>" and asserts the write-only-the-player contract

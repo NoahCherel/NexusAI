@@ -6,7 +6,7 @@
  * (or reuses) the character and rebuilds a single-branch conversation.
  */
 
-import type { CharacterCard } from '@/types/character';
+import type { CharacterCard, LorebookEntry } from '@/types/character';
 import type { DirectedRelationship, Conversation, Message as ChatMessage } from '@/types/chat';
 import type { CharacterRef, SceneBeatRecord, SceneTransition, StoryState } from '@/types/scene';
 import type { MemorySummary } from '@/types/rag';
@@ -125,6 +125,53 @@ export function redactSceneBeatForSharing(beat: SceneBeatRecord): SceneBeatRecor
     };
 }
 
+/** Pure serializer for the `conversation` block of a JSON export (shared with tests). */
+export function serializeConversationForExport(
+    conv: Conversation,
+    summaries: MemorySummary[]
+): Record<string, unknown> {
+    return {
+        title: conv.title,
+        lastPersonaId: conv.lastPersonaId,
+        draftText: conv.draftText,
+        createdAt: conv.createdAt,
+        updatedAt: conv.updatedAt,
+        // Hand-authored data now: bonds are created in the Relations panel, not
+        // regenerated from the cast each beat. Dropping them here loses real user work.
+        relationships: conv.relationships,
+        storyGuidance: conv.storyGuidance,
+        arc: conv.arc,
+        rpJournal: conv.rpJournal,
+        worldEntries: conv.worldEntries,
+        sceneMode: conv.sceneMode,
+        sceneRoster: conv.sceneRoster,
+        sceneStyle: conv.sceneStyle,
+        directedNarrativeVersion: conv.directedNarrativeVersion,
+        arcRevision: conv.arcRevision,
+        activeStoryStateRevisionId: conv.activeStoryStateRevisionId,
+        sceneCharacterOverrides: conv.sceneCharacterOverrides,
+        // Same reasoning for the Chronicle: it IS the long-term memory (nothing else
+        // remembers what left the context window), it can be edited by hand, and
+        // rebuilding it costs dozens of background calls.
+        summaries,
+    };
+}
+
+/** Extract valid conversation-scoped worldEntries from an imported JSON conversation block. */
+export function extractImportedWorldEntries(
+    importedConversation: Partial<Conversation>
+): LorebookEntry[] | undefined {
+    if (!Array.isArray(importedConversation.worldEntries)) return undefined;
+    return importedConversation.worldEntries.filter(
+        (e): e is LorebookEntry =>
+            !!e &&
+            typeof e === 'object' &&
+            Array.isArray(e.keys) &&
+            typeof e.content === 'string' &&
+            typeof e.enabled === 'boolean'
+    );
+}
+
 /** Export the most recent conversation of a character as a JSON download. */
 export async function exportConversationForCharacter(
     character: CharacterCard,
@@ -161,30 +208,10 @@ export async function exportConversationForCharacter(
             first_mes: character.first_mes,
             mes_example: character.mes_example,
         },
-        conversation: {
-            title: latestConv.title,
-            lastPersonaId: latestConv.lastPersonaId,
-            draftText: latestConv.draftText,
-            createdAt: latestConv.createdAt,
-            updatedAt: latestConv.updatedAt,
-            // Hand-authored data now: bonds are created in the Relations panel, not
-            // regenerated from the cast each beat. Dropping them here loses real user work.
-            relationships: latestConv.relationships,
-            storyGuidance: latestConv.storyGuidance,
-            arc: latestConv.arc,
-            rpJournal: latestConv.rpJournal,
-            sceneMode: latestConv.sceneMode,
-            sceneRoster: latestConv.sceneRoster,
-            sceneStyle: latestConv.sceneStyle,
-            directedNarrativeVersion: latestConv.directedNarrativeVersion,
-            arcRevision: latestConv.arcRevision,
-            activeStoryStateRevisionId: latestConv.activeStoryStateRevisionId,
-            sceneCharacterOverrides: latestConv.sceneCharacterOverrides,
-            // Same reasoning for the Chronicle: it IS the long-term memory (nothing else
-            // remembers what left the context window), it can be edited by hand, and
-            // rebuilding it costs dozens of background calls.
-            summaries: await getSummariesByConversation(latestConv.id),
-        },
+        conversation: serializeConversationForExport(
+            latestConv,
+            await getSummariesByConversation(latestConv.id)
+        ),
         messages: messages.map((m) => ({
             id: m.id,
             parentId: m.parentId,
@@ -312,6 +339,10 @@ export function importConversationFromFile(): void {
             }
             if (importedConversation.arc) {
                 useChatStore.getState().updateArc(convId, importedConversation.arc);
+            }
+            const importedWorldEntries = extractImportedWorldEntries(importedConversation);
+            if (importedWorldEntries && importedWorldEntries.length > 0) {
+                useChatStore.getState().setWorldEntries(convId, importedWorldEntries);
             }
             if (Array.isArray(importedConversation.sceneRoster)) {
                 useChatStore.getState().setSceneRoster(convId, importedConversation.sceneRoster);

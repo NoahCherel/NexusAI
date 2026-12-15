@@ -106,4 +106,64 @@ describe('lexical lorebook matching (model-free)', () => {
             ])
         );
     });
+
+    it('world entries fire like card entries', async () => {
+        const active = await resolveActiveLorebookEntries({
+            messages: [makeMsg('m1', "Ils pénètrent dans l'Auberge du Corbeau.")],
+            lorebook: null,
+            preset: { useLorebooks: true },
+            characterName: 'Héroïne',
+            tokenBudget: 2000,
+            extraEntries: [
+                {
+                    title: 'Auberge du Corbeau',
+                    keys: ['auberge', 'corbeau'],
+                    content: 'Repaire des contrebandiers près du port sud.',
+                    enabled: true,
+                    source: 'auto',
+                },
+            ],
+        });
+
+        expect(active).toHaveLength(1);
+        expect(active[0].content).toBe('Repaire des contrebandiers près du port sud.');
+    });
+
+    it('card entries keep priority over world entries under budget', async () => {
+        const cardContent =
+            'Description officielle écrite par le créateur de la carte sur la Tour Grise et son histoire ancienne.';
+        const worldContent =
+            'Note automatique ajoutée en cours de partie sur la Tour Grise et ses gardes actuels.';
+
+        const active = await resolveActiveLorebookEntries({
+            messages: [makeMsg('m1', 'Nous observons la Tour Grise depuis la colline.')],
+            lorebook: {
+                name: 'Card',
+                entries: [
+                    {
+                        keys: ['Tour Grise'],
+                        content: cardContent,
+                        enabled: true,
+                        priority: 1,
+                    },
+                ],
+            },
+            preset: { useLorebooks: true },
+            characterName: 'Héroïne',
+            // Tight budget: enough for ONE entry, never both.
+            tokenBudget: 35,
+            extraEntries: [
+                {
+                    title: 'Tour Grise',
+                    keys: ['Tour Grise'],
+                    content: worldContent,
+                    enabled: true,
+                    priority: 99,
+                    source: 'auto',
+                },
+            ],
+        });
+
+        expect(active.map((e) => e.content)).toEqual([cardContent]);
+    });
 });

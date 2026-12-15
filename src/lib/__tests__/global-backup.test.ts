@@ -8,6 +8,7 @@ import {
     type GlobalBackup,
 } from '@/lib/global-backup';
 import { packBackupValue, unpackBackupValue } from '@/lib/backup-codec';
+import { DB_VERSION } from '@/lib/db';
 import { SETTINGS_KEY, SETTINGS_HISTORY_KEY } from '@/lib/settings-storage';
 
 function storage(): Storage {
@@ -278,6 +279,51 @@ describe('old global backup files (v1)', () => {
         expect(() => parseGlobalBackup(JSON.stringify({ ...backup, version: 2 }))).toThrow();
         backup.database!.stores[0].entries[0].key = packBackupValue({ not: 'an IDB key' });
         expect(() => parseGlobalBackup(JSON.stringify(backup))).toThrow();
+    });
+
+    it('worldEntries survive a global backup round-trip', async () => {
+        const worldEntries = [
+            {
+                title: 'Sanctuaire de Cendre',
+                keys: ['sanctuaire', 'cendre'],
+                content: 'Ruines interdites au nord du lac.',
+                enabled: true,
+                source: 'manual' as const,
+                updatedAt: 1700000001234,
+            },
+        ];
+        await new Promise<void>((resolve, reject) => {
+            const req = indexedDB.open('nexusai-db', DB_VERSION);
+            req.onupgradeneeded = () => {
+                req.result.createObjectStore('conversations', { keyPath: 'id' }).put({
+                    id: 'conv-world',
+                    characterId: 'c',
+                    title: 'Avec monde',
+                    worldEntries,
+                    createdAt: new Date(0),
+                    updatedAt: new Date(0),
+                });
+            };
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+                req.result.close();
+                resolve();
+            };
+        });
+
+        const src = storage();
+        src.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        const blob = await createGlobalBackupFile(src, 'origin');
+
+        // Fresh IndexedDB instance to verify a real restore round-trip.
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        const dst = storage();
+        await restoreGlobalBackupFile(new File([blob], 'backup.ndjson.gz'), dst);
+
+        const restored = (await read('conversations', 'conv-world')) as {
+            worldEntries?: typeof worldEntries;
+        };
+        expect(restored.worldEntries).toEqual(worldEntries);
     });
 });
 

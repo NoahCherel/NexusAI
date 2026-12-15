@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Message, Conversation, ArcCompass, DirectedRelationship } from '@/types';
+import type { Message, Conversation, ArcCompass, DirectedRelationship, LorebookEntry } from '@/types';
 import {
     saveConversation,
     patchConversation,
@@ -62,6 +62,7 @@ interface ChatState {
     updateArc: (conversationId: string, arc: ArcCompass) => void;
     appendRpJournal: (conversationId: string, character: string, note: string) => void;
     setRpJournalForCharacter: (conversationId: string, character: string, notes: string[]) => void;
+    setWorldEntries: (conversationId: string, entries: LorebookEntry[]) => void;
     setMomentumNudge: (conversationId: string, nudge: string | undefined) => void;
     setHistoryCut: (conversationId: string, messageId: string | undefined) => void;
     /** Single write for both history-window fields. Pass only the ones that changed. */
@@ -760,6 +761,24 @@ export const useChatStore = create<ChatState>()((set, get) => ({
                     if (cleaned.length > 0) journal[character] = cleaned;
                     else delete journal[character];
                     conversationToUpdate = { ...c, rpJournal: journal, updatedAt: new Date() };
+                    return conversationToUpdate;
+                }
+                return c;
+            }),
+        }));
+        if (conversationToUpdate) saveConversation(conversationToUpdate).catch(notifyWriteError);
+    },
+
+    setWorldEntries: (conversationId, entries) => {
+        let conversationToUpdate: Conversation | undefined;
+        set((state) => ({
+            conversations: state.conversations.map((c) => {
+                if (c.id === conversationId) {
+                    conversationToUpdate = {
+                        ...c,
+                        worldEntries: entries,
+                        updatedAt: new Date(),
+                    };
                     return conversationToUpdate;
                 }
                 return c;

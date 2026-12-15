@@ -1,5 +1,6 @@
 // Chat and conversation types
 import type { BatchWaitStep } from '@/lib/ai/openrouter-batch';
+import type { LorebookEntry } from './character';
 import type { CharacterRef } from './scene';
 
 export interface Message {
@@ -85,6 +86,7 @@ export interface Conversation {
     // NOTE: legacy `worldState`/`worldStates` fields may still exist on persisted rows in
     // IndexedDB — they are simply ignored (the loader spreads the stored object).
     notes?: string[]; // Conversation-scoped persona notes/memories
+    worldEntries?: LorebookEntry[]; // Conversation-scoped world lorebook entries (auto/manual)
     storyGuidance?: string; // User-written memo to guide the AI's narrative direction
     scratchpad?: string; // AI's working memory from the previous turn
     arc?: ArcCompass; // Directed progression toward the work's canonical arc
