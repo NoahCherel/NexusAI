@@ -263,7 +263,8 @@ export function nameTerms(text: string): string[] {
     const out: string[] = [];
 
     for (const match of text.matchAll(CAPITALIZED_WORD_RE)) {
-        const folded = foldText(match[0]);
+        // Drop an English possessive so "Sasuke's" yields the bare name.
+        const folded = foldText(match[0].replace(/['’]s$/iu, ''));
         if (!folded || folded.length < 2 || NAME_STOP.has(folded) || seen.has(folded)) {
             continue;
         }

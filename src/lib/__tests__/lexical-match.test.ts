@@ -37,5 +37,6 @@ describe('lexical-match', () => {
             'jiraiya',
         ]);
         expect(nameTerms("Pendant la nuit, L'Académie brûla.")).toEqual(['academie']);
+        expect(nameTerms("Sasuke's blade broke")).toEqual(['sasuke']);
     });
 });
