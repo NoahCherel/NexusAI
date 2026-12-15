@@ -288,6 +288,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
             ...target,
             content: summaryEditValue.trim(),
             isManuallyEdited: true,
+            // eslint-disable-next-line react-hooks/purity -- click handler, not render
             editedAt: Date.now(),
         };
         try {

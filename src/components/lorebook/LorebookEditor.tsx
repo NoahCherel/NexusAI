@@ -105,6 +105,7 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
             ...patch,
             keys: nextKeys,
             source: 'manual',
+            // eslint-disable-next-line react-hooks/purity -- save handler, not render
             updatedAt: Date.now(),
         };
 

@@ -67,11 +67,6 @@ export function ChatInput({
         };
     }, []);
 
-    // Auto-resize textarea
-    useEffect(() => {
-        adjustHeight();
-    }, [message]);
-
     const adjustHeight = () => {
         const textarea = textareaRef.current;
         if (textarea) {
@@ -81,6 +76,11 @@ export function ChatInput({
             textarea.style.height = Math.min(textarea.scrollHeight, maxHeight) + 'px';
         }
     };
+
+    // Auto-resize textarea
+    useEffect(() => {
+        adjustHeight();
+    }, [message]);
 
     const handleSend = async () => {
         if (!message.trim() || isLoading || isSaving || disabled) return;

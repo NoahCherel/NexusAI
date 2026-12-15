@@ -194,7 +194,9 @@ describe('POST /api/chat OpenAI body', () => {
     });
 
     it('openai body uses max_completion_tokens', async () => {
-        createMock.mockResolvedValueOnce(mockStream([{ choices: [{ delta: { content: 'Ok.' } }] }]));
+        createMock.mockResolvedValueOnce(
+            mockStream([{ choices: [{ delta: { content: 'Ok.' } }] }])
+        );
 
         const res = await POST(
             makeRequest({
