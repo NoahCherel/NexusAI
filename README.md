@@ -58,16 +58,21 @@ world (a "Naruto RPG", a "Bleach RPG") where every NPC is a canonical character 
 
 ### Multi-character scenes
 
-- **Troupe mode**: an AI director picks who speaks next and gives each character a direction.
-  Render the scene as one bubble per character, or as a single unified passage.
+- **Troupe mode**: an AI director picks who speaks next and gives each character a direction,
+  one bubble per character.
+- **GM mode**: the whole scene in one passage, as fast as a normal reply. While you read, a
+  game master plans the next beat in the background (what each character wants, what the world
+  does next, open threads, who should enter). Your action always comes first; the plan adapts
+  to it.
 
 ### Memory and continuity
 
 - **Chronicle**: background summaries folded into fragments, sections and arcs, each tied to the
   message range it covers and editable by hand.
-- **Lorebooks** with hybrid retrieval: keywords plus semantic search, using a multilingual
-  embedding model ([multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small))
-  that runs **in the browser**.
+- **Lorebooks** without any model to download: keywords match whole words, ignoring accents,
+  case and French elisions. Each playthrough fills its own lorebook automatically (places,
+  factions, objects, events) without touching the shared card; entries you edit by hand are
+  never overwritten. Mobile-friendly editor, and « Ajouter au lorebook » on any message.
 - **Canon Codex**: for whole-work cards, canonical character dossiers fetched from the web and
   capped at the story's point in the timeline, a casting roster, and an arc compass that tracks
   where the story stands.
@@ -104,7 +109,7 @@ world (a "Naruto RPG", a "Bleach RPG") where every NPC is a canonical character 
 │ React UI · zustand stores     │ ─────▶ │ /api/chat (streaming) │ ─────▶ │ OpenRouter │
 │ IndexedDB: cards, chats,      │        │ /api/batch            │        │ NanoGPT    │
 │   memory, canon, scenes       │        │ /api/validate         │        │ OpenAI     │
-│ In-browser embeddings (e5)    │        │ /api/import           │ ─────▶ │ card sites │
+│ Lexical lorebook matching     │        │ /api/import           │ ─────▶ │ card sites │
 │ Encrypted API keys            │        │ /api/marketplace      │        └────────────┘
 └──────────────────────────────┘        └───────────────────────┘
 ```
@@ -174,7 +179,7 @@ src/
 │   └── global-backup.ts   Streamed backup and restore
 ├── stores/         zustand stores (chat, characters, settings, lorebooks)
 └── types/          Shared types
-Docs/               Design notes (memory system, directed scenes, data safety)
+Docs/               Design notes (memory system, data safety, plans)
 ```
 
 The memory and context pipeline is documented in
@@ -215,8 +220,6 @@ A few house rules:
 
 - [SillyTavern](https://github.com/SillyTavern/SillyTavern), whose ecosystem defined the
   character-card format, the preset conventions and the card-site importers this project follows.
-- [Transformers.js](https://github.com/xenova/transformers.js) for running embeddings in the
-  browser.
 - The [Character Card V2 specification](https://github.com/malfoyslastname/character-card-spec-v2).
 
 ## License

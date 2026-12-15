@@ -27,7 +27,11 @@ Validation par lot : ajouter `npm run format:write && npm run format:check && np
     2. Historique glissant (messages de la branche active dans la fenêtre de contexte).
     3. Bloc dynamique en fin de contexte (dossiers/contexte dynamique, Chronique, journal RP, lorebook, directives).
 - **Chronique L0 / L1 / L2 :** résumés hiérarchiques — Fragments L0 (~10 msgs) → Sections L1 (~50 msgs) → Arcs L2 (~150 msgs), rattachés à leur branche via une ancre (`anchorMessageId`) et stockés dans `summaries`.
+- **Ancres de résumé (DB v10) :** chaque résumé porte `anchorMessageId` (dernier message couvert) ; `isSummaryOnBranch` le rattache à la branche active. `branchPath` n'existe plus que dans les anciens fichiers importés.
 - **Séparation canon / journal :** le canon (store `canon`, par œuvre et personnage) porte la vérité d'origine partagée ; le journal (`rpJournal`, par conversation) enregistre les évolutions propres à chaque partie sans réécrire la carte.
+- **Canon dans le bloc dynamique :** les dossiers canon ne sont plus dans le préfixe système (le cache ne casse plus quand la distribution change).
+- **Lorebooks :** correspondance lexicale sans modèle (`lexical-match.ts`). Les entrées de la carte sont partagées ; `Conversation.worldEntries` porte celles de la partie, remplies par `extractStoryDevelopments`. Une entrée `source: 'manual'` n'est jamais écrasée.
+- **Mode MJ :** style `unified` de la Troupe. `planNextBeat` prépare en fond `Conversation.gmPlan` après chaque beat ; un plan frais remplace le directeur, sinon le directeur synchrone sert de repli. Un plan n'ajoute que des entrées au roster, jamais de sortie.
 - **Appels de fond :** tout appel auxiliaire passe par `backgroundAICall` (`src/lib/ai/background-ai.ts`). Routage : NanoGPT d'abord, puis repli sur OpenRouter. Aucun composant n'appelle un fournisseur directement.
 
 ## Pièges connus

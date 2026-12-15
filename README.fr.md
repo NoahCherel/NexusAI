@@ -62,16 +62,21 @@ est un personnage canonique de l'œuvre.
 ### Scènes à plusieurs personnages
 
 - **Mode Troupe** : un réalisateur IA choisit qui parle et donne une direction à chaque
-  personnage. La scène s'affiche en une bulle par personnage, ou en un seul passage unifié.
+  personnage, une bulle par personnage.
+- **Mode MJ** : toute la scène en un seul passage, aussi vite qu'une réponse normale. Pendant
+  que tu lis, un maître du jeu prépare le beat suivant en arrière-plan (ce que veut chaque
+  personnage, ce que fait le monde ensuite, les fils ouverts, qui doit entrer en scène). Ton
+  action passe toujours en premier ; le plan s'y adapte.
 
 ### Mémoire et continuité
 
 - **Chronique** : des résumés faits en arrière-plan, regroupés en fragments, sections et arcs,
   chacun lié aux messages qu'il couvre et modifiable à la main.
-- **Lorebooks** avec une recherche hybride : mots-clés et recherche sémantique, grâce à un modèle
-  d'embeddings multilingue
-  ([multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)) qui tourne
-  **dans le navigateur**.
+- **Lorebooks** sans modèle à télécharger : les mots-clés se déclenchent sur des mots entiers,
+  sans tenir compte des accents, de la casse ni des élisions. Chaque partie remplit son propre
+  lorebook automatiquement (lieux, factions, objets, événements) sans toucher à la carte
+  partagée ; une entrée modifiée à la main n'est jamais écrasée. Éditeur pensé pour le mobile,
+  et action « Ajouter au lorebook » sur chaque message.
 - **Canon Codex** : pour les cartes « œuvre entière », des fiches canoniques des personnages
   récupérées sur le web et arrêtées au moment de l'histoire, un casting, et une boussole d'arc
   qui suit où en est le récit.
@@ -109,7 +114,7 @@ est un personnage canonique de l'œuvre.
 │ Interface React · stores      │ ─────▶ │ /api/chat (streaming) │ ─────▶ │ OpenRouter │
 │ IndexedDB : cartes, chats,    │        │ /api/batch            │        │ NanoGPT    │
 │   mémoire, canon, scènes      │        │ /api/validate         │        │ OpenAI     │
-│ Embeddings locaux (e5)        │        │ /api/import           │ ─────▶ │ sites de   │
+│ Lorebooks lexicaux            │        │ /api/import           │ ─────▶ │ sites de   │
 │ Clés API chiffrées            │        │ /api/marketplace      │        │ cartes     │
 └──────────────────────────────┘        └───────────────────────┘        └────────────┘
 ```
@@ -183,7 +188,7 @@ src/
 │   └── global-backup.ts   Sauvegarde et restauration par flux
 ├── stores/         Stores zustand (chat, personnages, réglages, lorebooks)
 └── types/          Types partagés
-Docs/               Notes de conception (mémoire, scènes dirigées, sécurité des données)
+Docs/               Notes de conception (mémoire, sécurité des données, plans)
 ```
 
 Le fonctionnement de la mémoire et du contexte est décrit dans
@@ -226,8 +231,6 @@ Quelques règles de la maison :
 - [SillyTavern](https://github.com/SillyTavern/SillyTavern), dont l'écosystème a défini le format
   des cartes de personnages, les conventions de presets et les importeurs de sites de cartes que
   ce projet suit.
-- [Transformers.js](https://github.com/xenova/transformers.js) pour les embeddings dans le
-  navigateur.
 - La [spécification Character Card V2](https://github.com/malfoyslastname/character-card-spec-v2).
 
 ## Licence
