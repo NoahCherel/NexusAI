@@ -4,10 +4,9 @@
  * the database through `initDB()` and checks every row back, byte for byte.
  */
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
-import { initDB, markRunningSceneBeatsInterrupted } from '@/lib/db';
-
-const DB_NAME = 'nexusai-db';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DB_NAME } from '@/lib/db';
 
 const seed = {
     character: {
@@ -148,12 +147,64 @@ function createV8Database(): Promise<void> {
     });
 }
 
-describe('IndexedDB v8 → v9 upgrade', () => {
+function createV9DatabaseWithSummaries(summaries: Record<string, unknown>[]): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, 9);
+        request.onerror = () => reject(request.error);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            db.createObjectStore('characters', { keyPath: 'id' }).createIndex('by-name', 'name');
+            db.createObjectStore('conversations', { keyPath: 'id' }).createIndex(
+                'by-character',
+                'characterId'
+            );
+            db.createObjectStore('messages', { keyPath: 'id' }).createIndex(
+                'by-conversation',
+                'conversationId'
+            );
+            const lore = db.createObjectStore('lorebookHistory', { keyPath: 'id' });
+            lore.createIndex('by-character', 'characterId');
+            lore.createIndex('by-timestamp', 'timestamp');
+            db.createObjectStore('settings', { keyPath: 'key' });
+            const sumStore = db.createObjectStore('summaries', { keyPath: 'id' });
+            sumStore.createIndex('by-conversation', 'conversationId');
+            sumStore.createIndex('by-level', 'level');
+            db.createObjectStore('canon').createIndex('by-work', 'work');
+            db.createObjectStore('arcOutlines');
+            const stateStore = db.createObjectStore('storyStates', { keyPath: 'id' });
+            stateStore.createIndex('by-conversation', 'conversationId');
+            stateStore.createIndex('by-anchor', 'anchorMessageId');
+            const beatStore = db.createObjectStore('sceneBeats', { keyPath: 'id' });
+            beatStore.createIndex('by-conversation', 'conversationId');
+            beatStore.createIndex('by-trigger', 'triggerMessageId');
+        };
+        request.onsuccess = () => {
+            const db = request.result;
+            const tx = db.transaction(['summaries'], 'readwrite');
+            const store = tx.objectStore('summaries');
+            for (const s of summaries) store.put(s);
+            tx.oncomplete = () => {
+                db.close();
+                resolve();
+            };
+            tx.onerror = () => reject(tx.error);
+        };
+    });
+}
+
+beforeEach(() => {
+    vi.resetModules();
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+});
+
+describe('IndexedDB v8 → latest upgrade', () => {
     it('keeps every existing row and store intact and only adds the two new stores', async () => {
         await createV8Database();
 
+        const { DB_VERSION, initDB, markRunningSceneBeatsInterrupted } = await import('@/lib/db');
         const db = await initDB();
-        expect(db.version).toBe(9);
+        expect(db.version).toBe(DB_VERSION);
 
         // Additive: the two new stores exist and are empty.
         expect(db.objectStoreNames.contains('storyStates')).toBe(true);
@@ -214,5 +265,65 @@ describe('IndexedDB v8 → v9 upgrade', () => {
         });
         expect(raw.fact).toEqual(seed.legacyFact);
         expect(raw.vector).toEqual(seed.legacyVector);
+    });
+});
+
+describe('IndexedDB v9 → v10 upgrade', () => {
+    it('v10 migration turns branchPath into anchorMessageId', async () => {
+        const bp30 = Array.from({ length: 30 }, (_, i) => `m-${i}`);
+        const bp5 = Array.from({ length: 5 }, (_, i) => `s-${i}`);
+
+        await createV9DatabaseWithSummaries([
+            {
+                id: 'sum-long',
+                conversationId: 'conv-1',
+                level: 0,
+                content: 'Résumé avec long branchPath.',
+                keyFacts: ['fait 1'],
+                messageRange: [0, 10],
+                childIds: [],
+                createdAt: 1_700_000_100_000,
+                branchPath: bp30,
+            },
+            {
+                id: 'sum-short',
+                conversationId: 'conv-1',
+                level: 0,
+                content: 'Résumé avec branchPath plus court que la plage.',
+                keyFacts: ['fait 2'],
+                messageRange: [0, 10],
+                childIds: [],
+                createdAt: 1_700_000_200_000,
+                branchPath: bp5,
+            },
+            {
+                id: 'sum-legacy',
+                conversationId: 'conv-1',
+                level: 0,
+                content: 'Ancien résumé sans branchPath.',
+                keyFacts: [],
+                messageRange: [0, 10],
+                childIds: [],
+                createdAt: 1_700_000_300_000,
+            },
+        ]);
+
+        const { DB_VERSION, initDB } = await import('@/lib/db');
+        const db = await initDB();
+        expect(db.version).toBe(DB_VERSION);
+        expect(await db.count('summaries')).toBe(3);
+
+        const sumLong = await db.get('summaries', 'sum-long');
+        const sumShort = await db.get('summaries', 'sum-short');
+        const sumLegacy = await db.get('summaries', 'sum-legacy');
+
+        expect(sumLong?.anchorMessageId).toBe(bp30[9]);
+        expect(sumLong && 'branchPath' in sumLong).toBe(false);
+
+        expect(sumShort?.anchorMessageId).toBe(bp5[4]);
+        expect(sumShort && 'branchPath' in sumShort).toBe(false);
+
+        expect(sumLegacy?.anchorMessageId).toBeUndefined();
+        expect(sumLegacy && 'branchPath' in sumLegacy).toBe(false);
     });
 });

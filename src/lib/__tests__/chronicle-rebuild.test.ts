@@ -72,8 +72,20 @@ describe('buildChronicleReplacement', () => {
             expect(section.childIds).toHaveLength(5);
             expect(section.childIds.every((id) => l0Ids.has(id))).toBe(true);
         }
-        // Every summary carries the branch it was built from.
-        expect(result.summaries.every((s) => s.branchPath?.length === msgs.length)).toBe(true);
+        // Every summary carries a single anchor (last covered message; L1/L2 inherit their last child's anchor) and no legacy branchPath.
+        expect(result.summaries.every((s) => s.branchPath === undefined)).toBe(true);
+        for (const frag of byLevel(0)) {
+            expect(frag.anchorMessageId).toBe(msgs[frag.messageRange[1] - 1].id);
+        }
+        const byId = new Map(result.summaries.map((s) => [s.id, s]));
+        for (const rollup of [...byLevel(1), ...byLevel(2)]) {
+            const lastChild = rollup.childIds
+                .map((id) => byId.get(id)!)
+                .sort((a, b) => a.messageRange[1] - b.messageRange[1])
+                .at(-1);
+            expect(rollup.anchorMessageId).toBe(lastChild?.anchorMessageId);
+            expect(rollup.anchorMessageId).toBe(msgs[rollup.messageRange[1] - 1].id);
+        }
     });
 
     it('reports the chunks the provider could not summarize instead of failing the rebuild', async () => {

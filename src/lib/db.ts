@@ -12,7 +12,7 @@ import type { CanonDossier, ArcOutline } from '@/types/canon';
 
 // Database version - increment when schema changes. Global backups refuse files from a
 // higher version, so this is the one place it lives.
-export const DB_VERSION = 9;
+export const DB_VERSION = 10;
 export const DB_NAME = 'nexusai-db';
 
 // Lorebook history entry for blockchain-style tracking
@@ -272,6 +272,37 @@ export async function initDB(): Promise<IDBPDatabase<NexusAIDB>> {
                 const beatStore = db.createObjectStore('sceneBeats', { keyPath: 'id' });
                 beatStore.createIndex('by-conversation', 'conversationId');
                 beatStore.createIndex('by-trigger', 'triggerMessageId');
+            }
+
+            // Migration to v10: replace quadratic `branchPath` arrays on summaries with a
+            // single `anchorMessageId` (cursor-only so large iPhone DBs never load all rows
+            // into memory at once).
+            if (oldVersion >= 1 && oldVersion < 10) {
+                try {
+                    const sumStore = transaction.objectStore('summaries');
+                    let cursor = await sumStore.openCursor();
+
+                    while (cursor) {
+                        const summary = cursor.value;
+                        if (Array.isArray(summary.branchPath)) {
+                            const bp = summary.branchPath;
+                            const end = summary.messageRange?.[1] ?? 0;
+                            const idx = Math.min(end, bp.length) - 1;
+                            const anchor =
+                                summary.anchorMessageId ??
+                                (idx >= 0 && bp.length > 0 ? bp[idx] : undefined);
+                            const updated: MemorySummary = { ...summary };
+                            delete updated.branchPath;
+                            if (anchor !== undefined) {
+                                updated.anchorMessageId = anchor;
+                            }
+                            await cursor.update(updated);
+                        }
+                        cursor = await cursor.continue();
+                    }
+                } catch (e) {
+                    console.error('[DB Migration] Error migrating summaries to v10:', e);
+                }
             }
         },
     });

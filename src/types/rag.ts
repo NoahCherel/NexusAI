@@ -35,9 +35,14 @@ export interface MemorySummary {
     isManuallyEdited?: boolean;
     editedAt?: number;
     /**
-     * Ordered message IDs of the branch this summary was created on. After a branch switch,
-     * summaries of the abandoned branch must not keep narrating it as ground truth.
-     * Absent = legacy (always included).
+     * ID of the last message covered by this summary (`messages[messageRange[1] - 1]`,
+     * since `messageRange` is 0-based with an exclusive end). Used to keep summaries scoped
+     * to their branch without storing the entire path. Absent = legacy (always included).
+     */
+    anchorMessageId?: string;
+    /**
+     * @deprecated Replaced by `anchorMessageId` in DB v10. Kept in the type only so legacy
+     * imported files and pre-v10 rows can still be read and converted.
      */
     branchPath?: string[];
 }

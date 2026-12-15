@@ -297,6 +297,16 @@ export function buildL2Prompt(l1Summaries: MemorySummary[]): string {
 }
 
 /**
+ * Compute the branch anchor for a summary covering `range` (0-based, exclusive end):
+ * the ID of the last covered message, `messages[range[1] - 1]`.
+ */
+export function summaryAnchor(messages: Message[], range: [number, number]): string | undefined {
+    const idx = range[1] - 1;
+    if (idx < 0 || idx >= messages.length) return undefined;
+    return messages[idx].id;
+}
+
+/**
  * Create and save a summary object.
  */
 export async function createSummary(
@@ -306,8 +316,8 @@ export async function createSummary(
     keyFacts: string[],
     messageRange: [number, number],
     childIds: string[] = [],
-    /** Active-branch message IDs at creation time (branch-aware filtering). */
-    branchPath?: string[]
+    /** ID of the last message covered (`messages[messageRange[1] - 1]`). */
+    anchorMessageId?: string
 ): Promise<MemorySummary> {
     const summary: MemorySummary = {
         id: crypto.randomUUID(),
@@ -318,7 +328,7 @@ export async function createSummary(
         keyFacts,
         childIds,
         createdAt: Date.now(),
-        branchPath,
+        ...(anchorMessageId !== undefined ? { anchorMessageId } : {}),
     };
 
     await saveSummary(summary);

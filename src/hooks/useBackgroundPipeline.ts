@@ -38,6 +38,7 @@ import {
     buildL1Prompt,
     buildL2Prompt,
     createSummary,
+    summaryAnchor,
     DEFAULT_CHUNK_SIZE,
     SUMMARY_MAX_TOKENS,
     SUMMARY_TIMEOUT_MS,
@@ -176,7 +177,7 @@ export function useBackgroundPipeline({
                         parsed.keyFacts,
                         [startIdx, endIdx],
                         [],
-                        messages.map((m) => m.id)
+                        summaryAnchor(messages, [startIdx, endIdx])
                     );
                     console.log('[RAG] L0 summary created:', summary.id);
                 }
@@ -206,6 +207,9 @@ export function useBackgroundPipeline({
                                     Math.min(...l0s.map((s) => s.messageRange[0])),
                                     Math.max(...l0s.map((s) => s.messageRange[1])),
                                 ];
+                                const lastChild = [...l0s]
+                                    .sort((a, b) => a.messageRange[1] - b.messageRange[1])
+                                    .at(-1);
                                 await createSummary(
                                     activeConversationId,
                                     1,
@@ -213,7 +217,7 @@ export function useBackgroundPipeline({
                                     parsed.keyFacts,
                                     range,
                                     l0s.map((s) => s.id),
-                                    messages.map((m) => m.id)
+                                    lastChild?.anchorMessageId
                                 );
                                 console.log('[RAG] L1 summary created');
                             }
@@ -252,6 +256,9 @@ export function useBackgroundPipeline({
                                     Math.min(...l1s.map((s) => s.messageRange[0])),
                                     Math.max(...l1s.map((s) => s.messageRange[1])),
                                 ];
+                                const lastChild = [...l1s]
+                                    .sort((a, b) => a.messageRange[1] - b.messageRange[1])
+                                    .at(-1);
                                 await createSummary(
                                     activeConversationId,
                                     2,
@@ -259,7 +266,7 @@ export function useBackgroundPipeline({
                                     parsed.keyFacts,
                                     range,
                                     l1s.map((s) => s.id),
-                                    messages.map((m) => m.id)
+                                    lastChild?.anchorMessageId
                                 );
                                 console.log('[RAG] L2 arc summary created');
                             }

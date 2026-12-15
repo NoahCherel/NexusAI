@@ -25,6 +25,7 @@ import {
     getL0SummariesForL1,
     getL1SummariesForL2,
     parseSummarizationResponse,
+    summaryAnchor,
 } from './hierarchical-summarizer';
 import { getAdaptiveChunkSize } from './message-quality';
 
@@ -93,7 +94,7 @@ function newSummary(
     keyFacts: string[],
     messageRange: [number, number],
     childIds: string[],
-    branchPath: string[]
+    anchorMessageId?: string
 ): MemorySummary {
     return {
         id: crypto.randomUUID(),
@@ -104,7 +105,7 @@ function newSummary(
         keyFacts,
         childIds,
         createdAt: Date.now(),
-        branchPath,
+        ...(anchorMessageId !== undefined ? { anchorMessageId } : {}),
     };
 }
 
@@ -121,7 +122,6 @@ export async function buildChronicleReplacement(
 ): Promise<ChronicleBuildResult> {
     const { conversationId, messages, characterName, userName, plan, call, onProgress, signal } =
         options;
-    const branchPath = messages.map((m) => m.id);
     const built: MemorySummary[] = [];
     let failedChunks = 0;
 
@@ -145,15 +145,16 @@ export async function buildChronicleReplacement(
             continue;
         }
 
+        const range: [number, number] = [startIdx, startIdx + chunk.length];
         built.push(
             newSummary(
                 conversationId,
                 0,
                 parsed.summary,
                 parsed.keyFacts,
-                [startIdx, startIdx + chunk.length],
+                range,
                 [],
-                branchPath
+                summaryAnchor(messages, range)
             )
         );
     }
@@ -180,6 +181,9 @@ export async function buildChronicleReplacement(
             // forever, and there is no partial state to salvage.
             if (!parsed) break;
 
+            const lastChild = [...children]
+                .sort((a, b) => a.messageRange[1] - b.messageRange[1])
+                .at(-1);
             built.push(
                 newSummary(
                     conversationId,
@@ -191,7 +195,7 @@ export async function buildChronicleReplacement(
                         Math.max(...children.map((s) => s.messageRange[1])),
                     ],
                     children.map((s) => s.id),
-                    branchPath
+                    lastChild?.anchorMessageId
                 )
             );
         }
