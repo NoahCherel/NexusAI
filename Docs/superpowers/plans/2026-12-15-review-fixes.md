@@ -60,6 +60,7 @@ Décisions de l'utilisateur (15/12) :
 4. **Utilisateur avec une seule clé NanoGPT.** Analyse de style, condensation de lorebook, extracteur et planificateur MJ doivent fonctionner. Tests dans D2, L3 et M2.
 5. **Planificateur MJ absent, en retard ou en échec.** Le beat part quand même avec le directeur synchrone actuel, sans attente ni erreur visible. Test dans M3.
 6. **Anciennes conversations Dirigées** (messages avec `sceneBeatId`, `storyStates`). Elles s'ouvrent, régénérer marche, l'export et la sauvegarde contiennent toujours ces données. Les tests de transfert et de sauvegarde restent verts (R2).
+7. **Long journal RP :** un fait ancien et toujours vrai doit rester dans le contexte (L3).
 
 ## Ordre des lots
 
@@ -562,6 +563,12 @@ Avant de commencer : copier ce plan dans `Docs/superpowers/plans/2026-12-15-revi
     - un seul appel pour toutes les cartes quand `lorebookAutoExtract` est actif ;
     - `characterNotes` → `appendRpJournal`, uniquement pour les cartes canon ;
     - `world` → `setWorldEntries(applyWorldUpserts(...))`.
+- [ ] **Consolidation du journal** (remplace le plafond retiré du lot A3) : `export async function consolidateJournal(character: string, notes: string[]): Promise<string[] | null>` dans `lorebook-extractor.ts`.
+    - Déclenchée après l'ajout des `characterNotes`, quand un personnage dépasse 12 notes.
+    - Un `backgroundAICall` réécrit toutes les notes sauf les 4 plus récentes en 6 faits durables au plus : encore vrais maintenant, sans les épisodes résolus ou passagers, dans la langue du RP.
+    - Résultat : `[...faits durables, ...4 plus récentes]`, via `setRpJournalForCharacter`. En cas d'échec : `null`, le journal ne change pas.
+    - L'injection retrouve ensuite un plafond de 12 notes par personnage et 800 tokens (comme l'ancien A3), sans perte, puisque l'ancien est consolidé.
+    - Tests : `consolidation keeps the 4 newest notes verbatim`, `failure leaves the journal unchanged`, `durable facts survive later injection caps`.
 - [ ] Supprimer `extractLorebookEntries`, `extractRpDevelopments`, ainsi que la file de suggestions (`addSuggestions`, `acceptSuggestion` et son interface). Les données déjà stockées ne sont pas effacées.
 - [ ] Commit.
 
