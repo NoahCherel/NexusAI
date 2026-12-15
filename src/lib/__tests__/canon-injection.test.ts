@@ -85,9 +85,8 @@ describe('buildSystemPrompt & dynamic canon injection', () => {
         // Callers pass dossiers sorted most-recently-seen first (via buildCanonOptions).
         // Even though "Zoro" sorts alphabetically after "Alice", Zoro is first in input order
         // (most recently seen) and must win the budget over Alice.
-        const sharedBody = 'Skilled fighter traveling across the grand sea in search of destiny. '.repeat(
-            6
-        );
+        const sharedBody =
+            'Skilled fighter traveling across the grand sea in search of destiny. '.repeat(6);
         const recent: CanonDossier = {
             work: 'One Piece',
             character: 'Zoro',

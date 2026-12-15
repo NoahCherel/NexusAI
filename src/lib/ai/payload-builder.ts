@@ -475,9 +475,7 @@ export async function buildConversationPayload(
         // stays context-light (no canon/RAG/journal) as before.
         const dynamicBlock = buildDynamicContextBlock({
             canonDossiers:
-                isImpersonation || canon.injectDossiers === false
-                    ? undefined
-                    : canon.canonDossiers,
+                isImpersonation || canon.injectDossiers === false ? undefined : canon.canonDossiers,
             canonTokenBudget: canon.canonTokenBudget,
             lorebookEntries: templatePlacesLorebook ? undefined : activeEntries,
             longTermMemory: templatePlacesMemory ? undefined : longTermMemory,
