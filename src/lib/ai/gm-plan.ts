@@ -285,9 +285,7 @@ export function planToEnsemble(
     introduce?: string;
 } {
     const agendas =
-        maxSpeakers !== undefined
-            ? plan.agendas.slice(0, Math.max(1, maxSpeakers))
-            : plan.agendas;
+        maxSpeakers !== undefined ? plan.agendas.slice(0, Math.max(1, maxSpeakers)) : plan.agendas;
     return {
         ...(plan.sceneGoal ? { sceneGoal: plan.sceneGoal } : {}),
         directions: agendas.map((a) => ({ name: a.name, direction: a.intent })),
@@ -314,7 +312,10 @@ export async function resolveUnifiedDecision(
     // Enter-only sceneChange: combine sceneChange.enter + plan.introduce, NEVER pass exit.
     const enter: string[] = [];
     const seenEnter = new Set<string>();
-    for (const candidate of [...(plan.sceneChange?.enter ?? []), ...(plan.introduce ? [plan.introduce] : [])]) {
+    for (const candidate of [
+        ...(plan.sceneChange?.enter ?? []),
+        ...(plan.introduce ? [plan.introduce] : []),
+    ]) {
         const clean = candidate.trim();
         if (!clean) continue;
         const key = clean.toLowerCase();
@@ -325,9 +326,7 @@ export async function resolveUnifiedDecision(
     }
 
     const hasChange =
-        Boolean(plan.sceneChange?.location) ||
-        Boolean(plan.sceneChange?.event) ||
-        enter.length > 0;
+        Boolean(plan.sceneChange?.location) || Boolean(plan.sceneChange?.event) || enter.length > 0;
     const sceneChange: SceneChange | undefined = hasChange
         ? {
               ...(plan.sceneChange?.location ? { location: plan.sceneChange.location } : {}),
