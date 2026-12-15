@@ -53,23 +53,68 @@ function pyramid(): MemorySummary[] {
 
 describe('remapSummariesForImport', () => {
     const NEW_CONV = 'new-conv';
-    const NEW_MESSAGES = ['n1', 'n2', 'n3'];
+    const MESSAGE_ID_MAP = new Map<string, string>([
+        ['old-m1', 'n1'],
+        ['old-m2', 'n2'],
+        ['old-m3', 'n3'],
+    ]);
 
     it('re-keys every summary onto the new conversation', () => {
-        const out = remapSummariesForImport(pyramid(), NEW_CONV, NEW_MESSAGES);
+        const out = remapSummariesForImport(pyramid(), NEW_CONV, MESSAGE_ID_MAP);
 
         expect(out).toHaveLength(10);
         for (const s of out) {
             expect(s.conversationId).toBe(NEW_CONV);
-            expect(s.branchPath).toEqual(NEW_MESSAGES);
+            expect('branchPath' in s).toBe(false);
         }
         // Fresh ids, none reused from the export.
         const oldIds = new Set(pyramid().map((s) => s.id));
         for (const s of out) expect(oldIds.has(s.id)).toBe(false);
     });
 
+    it('import remaps anchorMessageId', () => {
+        const anchored = summary('f-anchor', 0, [0, 10], [], {
+            anchorMessageId: 'old-m2',
+            branchPath: undefined,
+        });
+        const unmapped = summary('f-missing', 0, [10, 20], [], {
+            anchorMessageId: 'old-not-in-export',
+            branchPath: undefined,
+        });
+
+        const out = remapSummariesForImport([anchored, unmapped], NEW_CONV, MESSAGE_ID_MAP);
+        expect(out[0].anchorMessageId).toBe('n2');
+        expect('branchPath' in out[0]).toBe(false);
+        expect(out[1].anchorMessageId).toBeUndefined();
+        expect('branchPath' in out[1]).toBe(false);
+    });
+
+    it('import converts legacy branchPath to a remapped anchor', () => {
+        const bpLong = Array.from({ length: 15 }, (_, i) => `old-m-${i}`);
+        const bpShort = ['old-s-0', 'old-s-1', 'old-s-2'];
+        const idMap = new Map<string, string>([
+            ...bpLong.map((id, i): [string, string] => [id, `new-m-${i}`]),
+            ...bpShort.map((id, i): [string, string] => [id, `new-s-${i}`]),
+        ]);
+
+        const legacyLong = summary('leg-long', 0, [0, 10], [], { branchPath: bpLong });
+        const legacyShort = summary('leg-short', 0, [0, 10], [], { branchPath: bpShort });
+        const legacyNone = summary('leg-none', 0, [0, 10], [], { branchPath: undefined });
+
+        const out = remapSummariesForImport([legacyLong, legacyShort, legacyNone], NEW_CONV, idMap);
+
+        expect(out[0].anchorMessageId).toBe('new-m-9');
+        expect('branchPath' in out[0]).toBe(false);
+
+        expect(out[1].anchorMessageId).toBe('new-s-2');
+        expect('branchPath' in out[1]).toBe(false);
+
+        expect(out[2].anchorMessageId).toBeUndefined();
+        expect('branchPath' in out[2]).toBe(false);
+    });
+
     it('remaps childIds so the nesting survives — no dangling references', () => {
-        const out = remapSummariesForImport(pyramid(), NEW_CONV, NEW_MESSAGES);
+        const out = remapSummariesForImport(pyramid(), NEW_CONV, MESSAGE_ID_MAP);
         const byId = new Map(out.map((s) => [s.id, s]));
 
         const arc = out.find((s) => s.level === 2)!;
@@ -91,7 +136,7 @@ describe('remapSummariesForImport', () => {
     });
 
     it('preserves ranges, content and the hand-edited flag', () => {
-        const out = remapSummariesForImport(pyramid(), NEW_CONV, NEW_MESSAGES);
+        const out = remapSummariesForImport(pyramid(), NEW_CONV, MESSAGE_ID_MAP);
 
         const arc = out.find((s) => s.level === 2)!;
         expect(arc.messageRange).toEqual([0, 60]);
@@ -108,7 +153,7 @@ describe('remapSummariesForImport', () => {
         const out = remapSummariesForImport(
             [summary('f0', 0, [0, 10]), orphanParent],
             NEW_CONV,
-            []
+            new Map()
         );
 
         const section = out.find((s) => s.level === 1)!;
@@ -117,7 +162,7 @@ describe('remapSummariesForImport', () => {
     });
 
     it('handles an empty Chronicle without throwing', () => {
-        expect(remapSummariesForImport([], NEW_CONV, NEW_MESSAGES)).toEqual([]);
+        expect(remapSummariesForImport([], NEW_CONV, MESSAGE_ID_MAP)).toEqual([]);
     });
 });
 

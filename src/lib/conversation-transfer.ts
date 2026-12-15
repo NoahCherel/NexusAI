@@ -37,18 +37,34 @@ import { useNotificationStore } from '@/components/ui/api-notification';
 export function remapSummariesForImport(
     summaries: MemorySummary[],
     conversationId: string,
-    branchPath: string[]
+    messageIdMap: Map<string, string>
 ): MemorySummary[] {
     const idMap = new Map(summaries.map((s) => [s.id, crypto.randomUUID()]));
-    return summaries.map((s) => ({
-        ...s,
-        id: idMap.get(s.id)!,
-        conversationId,
-        childIds: (s.childIds ?? [])
-            .map((childId) => idMap.get(childId))
-            .filter((x): x is string => !!x),
-        branchPath,
-    }));
+    return summaries.map((s) => {
+        let rawAnchor = s.anchorMessageId;
+        if (rawAnchor === undefined && Array.isArray(s.branchPath) && s.branchPath.length > 0) {
+            const end = s.messageRange?.[1] ?? 0;
+            const idx = Math.min(end, s.branchPath.length) - 1;
+            if (idx >= 0) rawAnchor = s.branchPath[idx];
+        }
+        const remappedAnchor = rawAnchor !== undefined ? messageIdMap.get(rawAnchor) : undefined;
+
+        const remapped: MemorySummary = {
+            ...s,
+            id: idMap.get(s.id)!,
+            conversationId,
+            childIds: (s.childIds ?? [])
+                .map((childId) => idMap.get(childId))
+                .filter((x): x is string => !!x),
+        };
+        delete remapped.branchPath;
+        if (remappedAnchor !== undefined) {
+            remapped.anchorMessageId = remappedAnchor;
+        } else {
+            delete remapped.anchorMessageId;
+        }
+        return remapped;
+    });
 }
 
 /** In-app toast replacing the old blocking window.alert(). */
@@ -676,9 +692,10 @@ export function importConversationFromFile(): void {
                 ? (data.conversation.summaries as MemorySummary[])
                 : [];
             if (importedSummaries.length > 0) {
-                // The import rebuilds a single straight branch, so every summary belongs to it.
+                // Remap each summary's branch anchor through the old→new message id table so
+                // multi-branch exports keep summaries scoped to their original branch.
                 let restored = 0;
-                for (const s of remapSummariesForImport(importedSummaries, convId, messageIds)) {
+                for (const s of remapSummariesForImport(importedSummaries, convId, messageIdMap)) {
                     try {
                         await saveSummary(s);
                         restored++;
