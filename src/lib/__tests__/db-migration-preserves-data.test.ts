@@ -202,7 +202,7 @@ describe('IndexedDB v8 → latest upgrade', () => {
     it('keeps every existing row and store intact and only adds the two new stores', async () => {
         await createV8Database();
 
-        const { DB_VERSION, initDB, markRunningSceneBeatsInterrupted } = await import('@/lib/db');
+        const { DB_VERSION, initDB } = await import('@/lib/db');
         const db = await initDB();
         expect(db.version).toBe(DB_VERSION);
 
@@ -241,8 +241,6 @@ describe('IndexedDB v8 → latest upgrade', () => {
         expect(await db.get('canon', seed.canon.key)).toEqual(seed.canon.value);
         expect(await db.get('arcOutlines', seed.arcOutline.key)).toEqual(seed.arcOutline.value);
 
-        // The startup sweep only touches in-flight beats; a v8 database has none.
-        await markRunningSceneBeatsInterrupted();
         expect(await db.count('messages')).toBe(2);
         expect(await db.count('conversations')).toBe(1);
         expect(await db.count('characters')).toBe(1);
