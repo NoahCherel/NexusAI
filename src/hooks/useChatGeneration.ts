@@ -19,12 +19,7 @@ import { notifyError, useNotificationStore } from '@/components/ui/api-notificat
 import { decryptApiKey } from '@/lib/crypto';
 import { normalizeCoT, splitStreamedReply } from '@/lib/ai/cot-middleware';
 import { buildConversationPayload, type CanonPayloadOptions } from '@/lib/ai/payload-builder';
-import {
-    buildCanonOptions,
-    nameMatchesText,
-    resolveConversationWork,
-} from '@/lib/ai/canon-context';
-import { fetchCharacterDossier } from '@/lib/ai/canon-retrieval';
+import { buildCanonOptions } from '@/lib/ai/canon-context';
 import { resolveActiveLorebookEntries } from '@/lib/ai/rag-service';
 import {
     buildChronicle,
@@ -33,7 +28,7 @@ import {
 } from '@/lib/ai/hierarchical-summarizer';
 import { extractLorebookEntries, extractRpDevelopments } from '@/lib/lorebook-extractor';
 import { directorDecide, applySceneChange } from '@/lib/ai/scene-orchestrator';
-import { NANOGPT_USAGE_REFRESH_EVENT, fetchNanoGPTUsage } from '@/lib/ai/nanogpt-usage';
+import { NANOGPT_USAGE_REFRESH_EVENT } from '@/lib/ai/nanogpt-usage';
 import { countTokens } from '@/lib/tokenizer';
 import { extractUsageSentinel } from '@/lib/ai/usage-sentinel';
 import {
@@ -44,36 +39,13 @@ import {
 } from '@/lib/ai/batch-client';
 import { isBatchModel, stripBatchSuffix } from '@/lib/ai/openrouter-batch';
 import type { PostBeatParams } from '@/lib/ai/post-beat';
-import type { DirectedTriggerKind, SceneBeatRecord, SceneGenerationProgress } from '@/types/scene';
-import { directSceneBeat } from '@/lib/ai/directed-scene';
-import {
-    executeDirectedBeat,
-    type DirectedBeatDeps,
-    type DirectedBeatOutcome,
-} from '@/lib/ai/directed-beat';
 import { resolveBackgroundRoute } from '@/lib/ai/background-ai';
 import {
     buildAgentPayload,
     buildRetrievalStack,
     buildSamplerParams,
     withSpeakerPrefixes,
-    type RetrievalStack,
 } from '@/lib/ai/conversation-context';
-import {
-    getStoryStateForBranch,
-    resolveSceneCharacters,
-    resolveSceneEntryCandidates,
-    storyRoster,
-} from '@/lib/ai/story-state';
-import {
-    commitSceneBeat,
-    commitStoryStateRevision,
-    getSceneBeat,
-    getSceneBeatsByConversation,
-    getStoryState,
-    saveSceneBeat,
-} from '@/lib/db';
-import { invalidateNarrativeMaintenance } from '@/lib/ai/narrative-maintenance';
 
 /** Decrypted key of the ACTIVE provider (null while loading or when none is stored). */
 export function useActiveApiKey(): string | null {
@@ -137,58 +109,6 @@ export function useChatGeneration({
     // a new user message).
     const stopRequestedRef = useRef(false);
     const [isSceneRunning, setIsSceneRunning] = useState(false);
-    const [sceneProgress, setSceneProgress] = useState<SceneGenerationProgress | null>(null);
-    const [lastSceneBeat, setLastSceneBeat] = useState<SceneBeatRecord | null>(null);
-    const activeBranchKey = messages.map((message) => message.id).join('\u0000');
-
-    // Coulisses survive reloads and branch switches. Only surface beats whose trigger or
-    // committed output belongs to the currently selected branch.
-    useEffect(() => {
-        let cancelled = false;
-        if (!activeConversationId) {
-            Promise.resolve().then(() => {
-                if (!cancelled) {
-                    setLastSceneBeat(null);
-                    setSceneProgress(null);
-                }
-            });
-            return () => {
-                cancelled = true;
-            };
-        }
-
-        const activeMessageIds = new Set(activeBranchKey ? activeBranchKey.split('\u0000') : []);
-        void getSceneBeatsByConversation(activeConversationId).then((beats) => {
-            if (cancelled) return;
-            const latest = beats
-                .filter(
-                    (beat) =>
-                        activeMessageIds.has(beat.triggerMessageId) ||
-                        beat.outputMessageIds.some((id) => activeMessageIds.has(id))
-                )
-                .sort((a, b) => b.updatedAt - a.updatedAt)[0];
-            setLastSceneBeat(latest ?? null);
-            setSceneProgress(
-                latest &&
-                    ['directing', 'reflecting', 'composing', 'validating'].includes(latest.status)
-                    ? {
-                          beatId: latest.id,
-                          status: latest.status,
-                          completedReflections: latest.intents.length,
-                          totalReflections:
-                              latest.decision?.participants.filter(
-                                  (participant) =>
-                                      participant.attention !== 'none' &&
-                                      participant.mode !== 'silent'
-                              ).length ?? 0,
-                      }
-                    : null
-            );
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [activeConversationId, activeBranchKey]);
     // Scene Mode 'turns': the full retrieval stack (canon, hybrid lorebook, Chronicle) barely
     // changes between the speakers of ONE beat — compute it once on the first turn and
     // reuse it for the rest of the beat (keyed by beat id).
@@ -418,16 +338,11 @@ export function useChatGeneration({
             sceneGoal?: string;
             /** Unified scene style: one generation writes the whole directed beat. */
             sceneEnsemble?: import('@/lib/ai/payload-builder').BuildConversationPayloadParams['sceneEnsemble'];
-            /** Directed scene composer contract; response stays buffered until validated. */
-            sceneComposition?: string;
             /**
              * Replay the history window planned by the beat's first agent build, so the
-             * writer sends the same transcript bytes as the Director and the reflections.
+             * writer sends the same transcript bytes as the Director.
              */
             frozenWindow?: { startMessageId: string };
-            bufferedOnly?: boolean;
-            /** Reuse the scene-wide cancellation signal across director/reflection/composer. */
-            requestController?: AbortController;
             /**
              * Scene Mode 'turns': beat id — the retrieval stack (canon/lorebook/RAG) is
              * computed on the first turn of the beat and REUSED for the following ones.
@@ -442,10 +357,8 @@ export function useChatGeneration({
         // sent back to the model: drop error-flagged messages with no usable content.
         history = history.filter((m) => !(m.error && !m.content.trim()));
 
-        // Ordinary calls supersede the previous request. Directed composition deliberately
-        // reuses the scene-wide controller so moving to the composer does not cancel its own beat.
-        const requestController = options.requestController ?? new AbortController();
-        if (!options.requestController) abortControllerRef.current?.abort();
+        const requestController = new AbortController();
+        abortControllerRef.current?.abort();
         abortControllerRef.current = requestController;
 
         const activePreset = getActivePreset();
@@ -535,7 +448,7 @@ export function useChatGeneration({
             longTermMemory: combinedMemory,
             storyGuidance: currentConv?.storyGuidance,
             scratchpad: currentConv?.scratchpad,
-            enableScratchpad: options.bufferedOnly ? false : enableScratchpad,
+            enableScratchpad,
             canonOptions,
             assistantPrefill: options.prefill,
             activeProvider,
@@ -547,19 +460,13 @@ export function useChatGeneration({
             // A unified ensemble beat carries a speaker for attribution ('Scène'), but
             // its contract is the ENSEMBLE block — never the single-speaker/narrator ones.
             sceneSpeaker:
-                options.speaker?.kind === 'character' &&
-                !options.sceneEnsemble &&
-                !options.sceneComposition
+                options.speaker?.kind === 'character' && !options.sceneEnsemble
                     ? options.speaker.name
                     : undefined,
-            sceneNarrator:
-                options.speaker?.kind === 'narrator' &&
-                !options.sceneEnsemble &&
-                !options.sceneComposition,
+            sceneNarrator: options.speaker?.kind === 'narrator' && !options.sceneEnsemble,
             sceneDirection: options.sceneDirection,
             sceneGoal: options.sceneGoal,
             sceneEnsemble: options.sceneEnsemble,
-            agentContract: options.sceneComposition,
             frozenWindow: options.frozenWindow,
             retrieveChronicle: retrievalCache
                 ? retrievalCache.chronicle
@@ -658,7 +565,7 @@ export function useChatGeneration({
         let fullContent = initialContent;
         let assistantThought = '';
 
-        if (activeConversationId && !continuing && !options.bufferedOnly) {
+        if (activeConversationId && !continuing) {
             addMessage({
                 id: targetId,
                 conversationId: activeConversationId,
@@ -704,8 +611,7 @@ export function useChatGeneration({
             // keep the live route on their own model.
             let batchDone = false;
             if (activeProvider === 'openrouter' && isBatchModel(activeModel)) {
-                // Buffered Troupe turns have no bubble: the wait is silent for them.
-                const showBatch = !options.bufferedOnly && !!activeConversationId;
+                const showBatch = !!activeConversationId;
                 const mark = (patch: Partial<BatchInfo>, persist = true) => {
                     if (showBatch) patchMessageBatch(targetId, patch, persist);
                 };
@@ -776,7 +682,6 @@ export function useChatGeneration({
                 // (and on the error/abort paths below).
                 let lastFlushAt = 0;
                 const flushStreamed = (force = false) => {
-                    if (options.bufferedOnly) return;
                     const now = Date.now();
                     if (!force && now - lastFlushAt < 50) return;
                     lastFlushAt = now;
@@ -872,17 +777,15 @@ export function useChatGeneration({
                 usage = { ...usage, requestedFlex: true };
             }
 
-            if (!options.bufferedOnly) {
-                updateMessage(targetId, {
-                    content: finalContent,
-                    thought: finalResult.thought || assistantThought || undefined,
-                    usage,
-                });
-            }
+            updateMessage(targetId, {
+                content: finalContent,
+                thought: finalResult.thought || assistantThought || undefined,
+                usage,
+            });
 
             // Post-beat pipeline: arc capture + canon dossier fetch, momentum, relationship
             // analysis — single background entry point.
-            if (character && activeConversationId && !options.bufferedOnly) {
+            if (character && activeConversationId) {
                 runPostBeat({
                     character,
                     conversationId: activeConversationId,
@@ -914,7 +817,6 @@ export function useChatGeneration({
 
             return { id: targetId, content: finalContent, usage };
         } catch (error) {
-            if (options.bufferedOnly) throw error;
             // A batch still waiting when this call gives up. OpenRouter documents no cancel:
             // the batch still completes upstream and is billed, but nothing here needs it.
             const pendingBatch = activeConversationId
@@ -987,284 +889,6 @@ export function useChatGeneration({
         }
     };
 
-    /** Prefix scene-attributed messages with their speaker so the model knows who spoke. */
-    const runDirectedSceneBeat = async (
-        conv: NonNullable<(typeof conversations)[number]>,
-        beatHistory: CAMessage[],
-        userName: string,
-        retrySource?: SceneBeatRecord,
-        preferStoredRoster = false,
-        triggerKind: DirectedTriggerKind = 'player-message'
-    ) => {
-        if (!activeConversationId || !character || beatHistory.length === 0) return;
-        const triggerMessage = beatHistory[beatHistory.length - 1];
-        const controller = new AbortController();
-        // Every agent now carries the whole conversation and may take minutes on a slow
-        // route; reflections serialise on OpenRouter free. Budget per potential call.
-        const maxSpeakersForDeadline = useSettingsStore.getState().maxSceneSpeakers;
-        const beatDeadlineMs = Math.min(
-            20 * 60_000,
-            4 * 60_000 + (2 + maxSpeakersForDeadline) * 2 * 60_000
-        );
-        const beatDeadline = window.setTimeout(() => controller.abort(), beatDeadlineMs);
-        abortControllerRef.current?.abort();
-        abortControllerRef.current = controller;
-        // The visible beat outranks background bookkeeping: a maintenance pass still running
-        // for the previous beat must not land a revision under this one's guarded commit.
-        invalidateNarrativeMaintenance(conv.id);
-
-        const activePreset = getActivePreset();
-        const activePersona = personas.find((p) => p.id === activePersonaId);
-        const settings = useSettingsStore.getState();
-
-        // ONE retrieval stack for the whole beat: canon, lorebook (one embedding) and the
-        // Chronicle. Every agent AND the composer build their payload from it, so they cannot
-        // reason about different memories. Lazily built so the ambiguous-profile path, which
-        // fails before any model call, pays nothing.
-        let stackPromise: Promise<RetrievalStack> | null = null;
-        const getStack = () => {
-            stackPromise ??= buildRetrievalStack({
-                character,
-                conversation: conv,
-                history: beatHistory,
-                activeBranchMessageIds: messages.map((m) => m.id),
-                personaName: activePersona?.name,
-                preset: activePreset,
-                lorebook: activeLorebook,
-                enableHierarchicalSummaries: settings.enableHierarchicalSummaries,
-                // This ONE stack is the visible turn's stack too (the composer reuses it
-                // below), so the sticky-cast window is written exactly once per beat.
-                persistSticky: true,
-            });
-            return stackPromise;
-        };
-        const beatCacheKey = crypto.randomUUID();
-        const learnedBanList = getActiveBranchBanList(conv.id);
-
-        // The orchestrator itself lives in lib/ai/directed-beat.ts so the exact state
-        // machine can be replayed under test; this wrapper only supplies the real world.
-        const deps: DirectedBeatDeps = {
-            resolveRoute: () => resolveBackgroundRoute({ refreshSubscriptionModels: true }),
-            loadStoredState: getStoryStateForBranch,
-            loadState: getStoryState,
-            resolveCharacters: resolveSceneCharacters,
-            resolveEntryCandidates: resolveSceneEntryCandidates,
-            // The casting ladder: a planned need already filled → an existing card or a
-            // complete dossier of the named character → a canon/library character whose name
-            // the request mentions → hydration of a canon stub → (caller) original creation.
-            resolveCastingProfile: async ({ request, state }) => {
-                const lowerRole = `${request.role} ${request.reason}`.toLocaleLowerCase();
-                const filledNeed = (state.plot.castingNeeds ?? []).find(
-                    (need) =>
-                        need.characterRefId &&
-                        need.role.trim() &&
-                        (need.role.toLocaleLowerCase() === request.role.toLocaleLowerCase() ||
-                            lowerRole.includes(need.role.trim().toLocaleLowerCase()))
-                );
-                const persisted = filledNeed?.characterRefId
-                    ? state.characters?.[filledNeed.characterRefId]
-                    : undefined;
-                let name = request.preferredName?.trim() || persisted?.ref.displayName;
-                if (!name) {
-                    // No name from the Director: an expected canon character or library card
-                    // whose name appears in the dramatic role/reason is preferred to inventing.
-                    const candidates = await resolveSceneEntryCandidates(character);
-                    const expected = candidates.find((candidate) =>
-                        [candidate.ref.displayName, ...(candidate.ref.aliases ?? [])].some(
-                            (alias) => alias && nameMatchesText(alias, lowerRole)
-                        )
-                    );
-                    name = expected?.ref.displayName;
-                }
-                if (!name) return undefined;
-                let [profile] = await resolveSceneCharacters(
-                    [name],
-                    character,
-                    conv.sceneCharacterOverrides,
-                    state.characters
-                );
-                if (profile?.ref.readiness === 'ready') return profile;
-                if (profile?.ref.source !== 'canon-dossier') return undefined;
-                const work = resolveConversationWork(character, conv);
-                if (!work) return undefined;
-                const dossier = await fetchCharacterDossier(
-                    work,
-                    profile.ref.displayName,
-                    state.plot.canonPosition ?? conv.arc?.currentPosition ?? 'Start'
-                );
-                if (!dossier || dossier.stub) {
-                    throw new Error('Le dossier canonique demandé n’a pas pu être hydraté.');
-                }
-                [profile] = await resolveSceneCharacters(
-                    [name],
-                    character,
-                    conv.sceneCharacterOverrides,
-                    state.characters
-                );
-                return profile?.ref.readiness === 'ready' ? profile : undefined;
-            },
-            buildAgentPayload: async ({ contract, frozenWindow }) =>
-                buildAgentPayload({
-                    stack: await getStack(),
-                    character,
-                    conversation: conv,
-                    history: beatHistory,
-                    preset: activePreset,
-                    engine: getActiveEngine(),
-                    persona: activePersona,
-                    // The composer's provider, so the agent payload is byte-identical to it
-                    // (this only governs assistant-prefill support, which agents never use).
-                    provider: activeProvider,
-                    learnedBanList,
-                    agentContract: contract,
-                    frozenWindow,
-                }),
-            sampler: buildSamplerParams(activePreset, {
-                temperature: settings.temperature,
-                enableReasoning: settings.enableReasoning,
-                useFlexTier: settings.useFlexTier,
-            }),
-            direct: directSceneBeat,
-            compose: async ({ contract, history, frozenWindow }) => {
-                // The writer reads from the beat's stack and replays its window: canon,
-                // lorebook, Chronicle and transcript are the bytes the agents just saw.
-                const stack = await getStack();
-                sceneRetrievalCacheRef.current = {
-                    key: beatCacheKey,
-                    canonOptions: stack.canonOptions,
-                    activeEntries: stack.activeEntries,
-                    chronicle: stack.chronicle ?? (async () => EMPTY_CHRONICLE),
-                };
-                const result = await triggerAiReponse(withSpeakerPrefixes(history), {
-                    bufferedOnly: true,
-                    sceneComposition: contract,
-                    frozenWindow,
-                    skipBeatAnalyses: true,
-                    requestController: controller,
-                    retrievalCacheKey: beatCacheKey,
-                });
-                return result ? { content: result.content, usage: result.usage } : null;
-            },
-            fetchRemainingTokens: async () => {
-                const usage = await fetchNanoGPTUsage(false);
-                return usage?.primary?.unit === 'tokens' ? usage.primary.remaining : null;
-            },
-            persistBeat: async (record) => {
-                await saveSceneBeat(record);
-                setLastSceneBeat(record);
-            },
-            commitObservedState: async (state, anchorMessageId) => {
-                await commitStoryStateRevision(state, anchorMessageId);
-                useChatStore.getState().applyStoryStateRevision({
-                    conversationId: conv.id,
-                    messageId: anchorMessageId,
-                    storyStateRevisionId: state.id,
-                    roster: storyRoster(state),
-                });
-            },
-            commitBeat: commitSceneBeat,
-            assertCurrent: () => {
-                const store = useChatStore.getState();
-                const activePath = store.getActiveBranchMessages(conv.id);
-                if (
-                    store.activeConversationId !== conv.id ||
-                    !activePath.some((message) => message.id === triggerMessage.id)
-                ) {
-                    throw new DOMException('Beat obsolète ou annulé.', 'AbortError');
-                }
-            },
-            onProgress: setSceneProgress,
-        };
-
-        let outcome: DirectedBeatOutcome | undefined;
-        try {
-            outcome = await executeDirectedBeat(
-                {
-                    conversation: conv,
-                    character,
-                    beatHistory,
-                    userName,
-                    retrySource,
-                    preferStoredRoster,
-                    maxSpeakers: useSettingsStore.getState().maxSceneSpeakers,
-                    reflectionConcurrency:
-                        useSettingsStore.getState().sceneReflectionConcurrency ?? 4,
-                    rpJournal: (await getStack()).canonOptions.rpJournal,
-                    composer: { provider: activeProvider, model: activeModel },
-                    signal: controller.signal,
-                    triggerKind,
-                    auditMode: settings.directedAuditMode ?? 'shadow',
-                },
-                deps
-            );
-        } finally {
-            window.clearTimeout(beatDeadline);
-            if (outcome?.record.backgroundRoute?.provider === 'nanogpt') {
-                window.dispatchEvent(new Event(NANOGPT_USAGE_REFRESH_EVENT));
-            }
-            if (abortControllerRef.current === controller) abortControllerRef.current = null;
-        }
-
-        if (!outcome) return;
-        const { addNotification, updateNotification } = useNotificationStore.getState();
-        switch (outcome.kind) {
-            case 'committed': {
-                useChatStore.getState().applyCommittedSceneBeat({
-                    conversationId: conv.id,
-                    messages: outcome.messages,
-                    storyStateRevisionId: outcome.state.id,
-                    roster: storyRoster(outcome.state),
-                });
-                setLastSceneBeat(outcome.record);
-                const finalMessage = outcome.messages[outcome.messages.length - 1];
-                runPostBeat({
-                    character,
-                    conversationId: conv.id,
-                    finalContent: outcome.beatContent,
-                    targetId: finalMessage.id,
-                    history: beatHistory,
-                    isImpersonation: false,
-                    skipBeatAnalyses: false,
-                    beatContent: outcome.beatContent,
-                    speakerNames: outcome.speakerNames,
-                    // The Auditor and the Story Director read the story the writer read.
-                    // Passed by value: this hook's caches are torn down before they run.
-                    sceneContext: {
-                        stack: await getStack(),
-                        conversation: conv,
-                        preset: activePreset,
-                        engine: getActiveEngine(),
-                        persona: activePersona,
-                        provider: activeProvider,
-                        learnedBanList,
-                        sampler: deps.sampler,
-                    },
-                });
-                return;
-            }
-            case 'awaiting-profile': {
-                const notificationId = addNotification('Choix de personnage requis', 'world');
-                updateNotification(
-                    notificationId,
-                    'error',
-                    `Plusieurs profils correspondent à « ${outcome.ambiguity.name} ».`
-                );
-                return;
-            }
-            case 'failed': {
-                const notificationId = addNotification('Beat dirigé interrompu', 'world');
-                updateNotification(
-                    notificationId,
-                    'error',
-                    outcome.error instanceof Error ? outcome.error.message : 'Erreur inconnue'
-                );
-                return;
-            }
-            case 'cancelled':
-                return;
-        }
-    };
-
     /**
      * Scene Mode beat: one cheap Director call (background AI) decides narration, roster
      * changes and up to 3 speakers; each speaker then gets their own streamed generation
@@ -1273,18 +897,7 @@ export function useChatGeneration({
      * `beatPrefix` carries their lines forward. (Relations used to ignore that and fire per
      * speaker: N background calls, and N × NORMAL_DELTA_CAP of drift for a single beat.)
      */
-    const runSceneBeat = async (
-        historyOverride?: CAMessage[],
-        retrySource?: SceneBeatRecord,
-        preferStoredRoster = false,
-        // "Advance the scene" on an UNANSWERED player message (the previous beat failed or
-        // was cancelled) is that message's beat: its facts must still be observed.
-        triggerKind: DirectedTriggerKind = historyOverride
-            ? 'player-message'
-            : messages[messages.length - 1]?.role === 'user'
-              ? 'player-message'
-              : 'advance-scene'
-    ) => {
+    const runSceneBeat = async (historyOverride?: CAMessage[]) => {
         if (!activeConversationId || !character) return;
         const conv = useChatStore
             .getState()
@@ -1300,11 +913,7 @@ export function useChatGeneration({
             return;
         }
         const roster = (conv.sceneRoster ?? []).filter(Boolean);
-        const isDirectedV2 =
-            conv.sceneStyle === 'composed-turns' &&
-            conv.directedNarrativeVersion === 2 &&
-            useSettingsStore.getState().enableDirectedSceneMode;
-        if (roster.length === 0 && !isDirectedV2) {
+        if (roster.length === 0) {
             const { addNotification, updateNotification } = useNotificationStore.getState();
             const id = addNotification('Scène sans participant', 'world');
             updateNotification(id, 'error', 'Ajoutez au moins un personnage à la scène.');
@@ -1318,20 +927,6 @@ export function useChatGeneration({
 
         setIsSceneRunning(true);
         try {
-            if (
-                conv.sceneStyle === 'composed-turns' &&
-                useSettingsStore.getState().enableDirectedSceneMode
-            ) {
-                await runDirectedSceneBeat(
-                    conv,
-                    beatHistory,
-                    userName,
-                    retrySource,
-                    preferStoredRoster,
-                    triggerKind
-                );
-                return;
-            }
             // 1. Director decision (never on the paid RP model). It reads the same context
             // the speakers will: one retrieval stack for the beat, planned window replayed
             // by every turn. Without a background route it falls back to its old digest.
@@ -1557,16 +1152,12 @@ export function useChatGeneration({
         // user message always cancels any still-running beat first.
         stopRequestedRef.current = true;
         const convForSend = conversations.find((c) => c.id === activeConversationId);
-        const directedSolo =
-            convForSend?.sceneStyle === 'composed-turns' &&
-            convForSend.directedNarrativeVersion === 2 &&
-            useSettingsStore.getState().enableDirectedSceneMode;
         if (
             convForSend?.sceneMode &&
-            ((convForSend.sceneRoster?.length ?? 0) > 0 || directedSolo) &&
+            (convForSend.sceneRoster?.length ?? 0) > 0 &&
             useSettingsStore.getState().enableTroupeMode
         ) {
-            await runSceneBeat(history, undefined, false, 'player-message');
+            await runSceneBeat(history);
             return;
         }
 
@@ -1739,23 +1330,6 @@ export function useChatGeneration({
 
         const msgToRegen = messages[msgIndex];
 
-        if (msgToRegen.sceneBeatId) {
-            const firstBeatIndex = messages.findIndex(
-                (message) => message.sceneBeatId === msgToRegen.sceneBeatId
-            );
-            if (firstBeatIndex > 0) {
-                // A regenerate replays the ORIGINAL trigger: a beat born from "advance the
-                // scene" must not reread the last player message as a fresh action.
-                const original = await getSceneBeat(msgToRegen.sceneBeatId).catch(() => undefined);
-                const replayKind: DirectedTriggerKind =
-                    original?.triggerKind && original.triggerKind !== 'retry'
-                        ? original.triggerKind
-                        : 'retry';
-                await runSceneBeat(messages.slice(0, firstBeatIndex), undefined, true, replayKind);
-            }
-            return;
-        }
-
         // Only assistant messages can be regenerated — this creates a sibling. A Scene
         // Mode turn keeps its speaker: same attribution, same voice contract, and the
         // history keeps its 'Name:' prefixes so the model knows who said what.
@@ -1783,13 +1357,6 @@ export function useChatGeneration({
 
         // Only continue assistant messages
         if (msgToContinue.role !== 'assistant') return;
-
-        // A composed bubble is one fragment of an atomic beat. Continuing it in place would
-        // break the scene contract; start a fresh directed beat after the complete group.
-        if (msgToContinue.sceneBeatId) {
-            await runSceneBeat(messages, undefined, false, 'advance-scene');
-            return;
-        }
 
         // Gemini ≥ 3.6 rejects a request ending with a model turn (HTTP 400).
         const supportsPrefill = activeProvider === 'openrouter' && !/gemini/i.test(activeModel);
@@ -1840,28 +1407,16 @@ export function useChatGeneration({
         });
     };
 
-    const retrySceneBeat = async () => {
-        if (!lastSceneBeat || !activeConversationId) return;
-        const triggerIndex = messages.findIndex(
-            (message) => message.id === lastSceneBeat.triggerMessageId
-        );
-        if (triggerIndex === -1) return;
-        await runSceneBeat(messages.slice(0, triggerIndex + 1), lastSceneBeat, true, 'retry');
-    };
-
     return {
         isLoading,
         batchWait,
         isSceneRunning,
-        sceneProgress,
-        lastSceneBeat,
         send,
         stop,
         regenerate,
         continueMessage,
         impersonate,
         retry,
-        retrySceneBeat,
         runSceneBeat,
     };
 }

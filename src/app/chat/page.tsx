@@ -1,5 +1,5 @@
 'use client';
-import { useConversationPersona, getConversationPersona } from '@/hooks/useConversationPersona';
+import { useConversationPersona } from '@/hooks/useConversationPersona';
 
 import { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -156,37 +156,6 @@ export default function ChatPage() {
         },
         [activeConversationId, getActiveBranchMessages, storeMessages] // storeMessages triggers re-render
     );
-    const activeStoryRevisionId = useMemo(
-        () =>
-            [...messages].reverse().find((message) => message.storyStateRevisionId)
-                ?.storyStateRevisionId,
-        [messages]
-    );
-
-    // Branch navigation restores the roster projected by that branch's nearest immutable
-    // story-state revision. This also self-heals the denormalized conversation cache.
-    useEffect(() => {
-        if (!activeConversationId || !activeStoryRevisionId) return;
-        let cancelled = false;
-        void import('@/lib/db').then(async ({ getStoryState }) => {
-            const state = await getStoryState(activeStoryRevisionId);
-            if (!state || cancelled) return;
-            const roster = state.scene.participants
-                .filter((participant) => participant.presence !== 'offstage')
-                .map((participant) => participant.character.displayName);
-            const current =
-                useChatStore
-                    .getState()
-                    .conversations.find((conversation) => conversation.id === activeConversationId)
-                    ?.sceneRoster ?? [];
-            if (current.join('|') !== roster.join('|')) {
-                useChatStore.getState().setSceneRoster(activeConversationId, roster);
-            }
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [activeConversationId, activeStoryRevisionId]);
 
     // Sibling info for EVERY message in one pass — the previous per-bubble
     // getMessageSiblingsInfo() call was an O(n log n) filter+sort per bubble per render
@@ -394,15 +363,12 @@ export default function ChatPage() {
         isLoading,
         batchWait,
         isSceneRunning,
-        sceneProgress,
-        lastSceneBeat,
         send: handleSend,
         stop: handleStop,
         regenerate: handleRegenerate,
         continueMessage: handleContinue,
         impersonate: handleImpersonate,
         retry: handleRetry,
-        retrySceneBeat,
         runSceneBeat,
     } = useChatGeneration({
         character,
@@ -614,118 +580,15 @@ export default function ChatPage() {
     const handleEditMessage = useCallback(
         (id: string, newContent: string) => {
             updateMessage(id, { content: newContent });
-            const edited = messages.find((message) => message.id === id);
-            if (edited?.sceneBeatId && character) {
-                void (async () => {
-                    const { getSceneBeat, saveSceneBeat } = await import('@/lib/db');
-                    const { maintainNarrativeAfterBeat } =
-                        await import('@/lib/ai/narrative-maintenance');
-                    const { buildRetrievalStack, buildSamplerParams } =
-                        await import('@/lib/ai/conversation-context');
-                    const beat = await getSceneBeat(edited.sceneBeatId!);
-                    if (!beat) return;
-                    await saveSceneBeat({
-                        ...beat,
-                        status: 'dirty',
-                        updatedAt: Date.now(),
-                    });
-                    const beatMessages = messages.filter(
-                        (message) => message.sceneBeatId === edited.sceneBeatId
-                    );
-                    const beatContent = beatMessages
-                        .map(
-                            (message) =>
-                                `${message.speaker?.name ?? 'Narrateur'}: ${
-                                    message.id === id ? newContent : message.content
-                                }`
-                        )
-                        .join('\n');
-                    // A hand-edited beat is re-audited with the same context the writer had:
-                    // rebuild the beat's stack from the branch as it stood before the beat.
-                    const conversation = useChatStore
-                        .getState()
-                        .conversations.find((c) => c.id === edited.conversationId);
-                    const firstBeatIndex = messages.findIndex(
-                        (message) => message.sceneBeatId === edited.sceneBeatId
-                    );
-                    const historyBeforeBeat = messages.slice(0, Math.max(0, firstBeatIndex));
-                    const settings = useSettingsStore.getState();
-                    const preset = settings.getActivePreset();
-                    const persona = settings.personas.find(
-                        (p) => p.id === getConversationPersona(activeConversationId).id
-                    );
-                    const sceneContext = conversation
-                        ? {
-                              stack: await buildRetrievalStack({
-                                  character,
-                                  conversation,
-                                  history: historyBeforeBeat,
-                                  activeBranchMessageIds: messages.map((m) => m.id),
-                                  personaName: persona?.name,
-                                  preset,
-                                  lorebook: activeLorebook,
-                                  enableHierarchicalSummaries: settings.enableHierarchicalSummaries,
-                                  persistSticky: false,
-                              }),
-                              conversation,
-                              preset,
-                              engine: settings.getActiveEngine(),
-                              persona,
-                              provider: settings.activeProvider,
-                              learnedBanList: getActiveBranchBanList(conversation.id),
-                              sampler: buildSamplerParams(preset, settings),
-                          }
-                        : undefined;
-                    await maintainNarrativeAfterBeat({
-                        character,
-                        conversationId: edited.conversationId,
-                        beatId: edited.sceneBeatId!,
-                        targetMessageId: beatMessages.at(-1)?.id ?? id,
-                        beatContent,
-                        stalled: false,
-                        history: historyBeforeBeat,
-                        sceneContext,
-                    });
-                })();
-            }
         },
-        [
-            updateMessage,
-            messages,
-            character,
-            activeLorebook,
-            getActiveBranchBanList,
-            activeConversationId,
-        ]
+        [updateMessage]
     );
 
     const handleDeleteMessage = useCallback(
         (id: string) => {
-            const target = messages.find((message) => message.id === id);
-            const firstBeatMessage = target?.sceneBeatId
-                ? messages.find((message) => message.sceneBeatId === target.sceneBeatId)
-                : undefined;
-            deleteMessage(firstBeatMessage?.id ?? id);
-            if (firstBeatMessage && activeConversationId) {
-                const prior = messages.slice(0, messages.indexOf(firstBeatMessage));
-                const conversation = conversations.find(
-                    (candidate) => candidate.id === activeConversationId
-                );
-                if (conversation) {
-                    void import('@/lib/ai/story-state').then(
-                        async ({ getStoryStateForBranch, storyRoster }) => {
-                            const state = await getStoryStateForBranch(conversation, prior);
-                            if (state) {
-                                useChatStore
-                                    .getState()
-                                    .setSceneRoster(activeConversationId, storyRoster(state));
-                            }
-                        }
-                    );
-                }
-            }
+            deleteMessage(id);
         },
-        [deleteMessage, messages, activeConversationId, conversations]
+        [deleteMessage]
     );
 
     // Branching = regenerate from this point.
@@ -965,9 +828,6 @@ export default function ChatPage() {
                                                 character={character}
                                                 messages={messages}
                                                 isSceneRunning={isSceneRunning}
-                                                sceneProgress={sceneProgress}
-                                                lastSceneBeat={lastSceneBeat}
-                                                onRetrySceneBeat={() => void retrySceneBeat()}
                                                 onAdvanceScene={() => void runSceneBeat()}
                                             />
                                         </ResponsiveSceneControls>

@@ -378,11 +378,3 @@ export interface SceneBeatRecord {
     createdAt: number;
     updatedAt: number;
 }
-
-export interface SceneGenerationProgress {
-    beatId: string;
-    status: SceneBeatStatus;
-    completedReflections: number;
-    totalReflections: number;
-    error?: string;
-}

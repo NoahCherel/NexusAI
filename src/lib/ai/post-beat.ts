@@ -20,10 +20,6 @@ import { resolveConversationWork, nameMatchesText } from '@/lib/ai/canon-context
 import { fetchCharacterDossier } from '@/lib/ai/canon-retrieval';
 import { detectStall, buildMomentumNudge } from '@/lib/ai/momentum';
 import { analyzeAndUpdateRelationships } from '@/lib/ai/relationship-analyst';
-import {
-    maintainNarrativeAfterBeat,
-    type DirectedMaintenanceContext,
-} from '@/lib/ai/narrative-maintenance';
 
 export interface PostBeatParams {
     character: CharacterCard;
@@ -59,12 +55,6 @@ export interface PostBeatParams {
      * double-counts nor freezes.
      */
     supersededMessageId?: string;
-    /**
-     * Directed beats: the retrieval stack already built for the beat. Forwarded so the
-     * Auditor and the Story Director read the same canon, lorebook and Chronicle the writer
-     * did, instead of a bare state dump. Absent for a manual edit, which rebuilds its own.
-     */
-    sceneContext?: DirectedMaintenanceContext;
 }
 
 /**
@@ -86,7 +76,6 @@ export function runPostBeatAnalyses(params: PostBeatParams): void {
     } = params;
 
     const settings = useSettingsStore.getState();
-    let stalled = false;
 
     // ===== Canon: capture the GM's trailing [timeline …] as the arc cursor (= canon cap),
     // then lazily fetch/refresh dossiers for roster members active this turn. =====
@@ -127,7 +116,7 @@ export function runPostBeatAnalyses(params: PostBeatParams): void {
     // nudge for the next turn. Local analysis, no API call. =====
     if (finalContent && !isImpersonation && (settings.enableMomentum ?? true)) {
         const prevAssistant = [...history].reverse().find((m) => m.role === 'assistant');
-        ({ stalled } = detectStall(finalContent, prevAssistant?.content));
+        const { stalled } = detectStall(finalContent, prevAssistant?.content);
         if (stalled) {
             const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
             useChatStore
@@ -149,24 +138,5 @@ export function runPostBeatAnalyses(params: PostBeatParams): void {
             speakerNames,
             supersededMessageId
         ).catch((e) => console.error('[Relationships] analysis failed', e));
-    }
-
-    // Directed beats get a branch/revision-guarded continuity audit and adaptive story plan.
-    // It is deliberately non-blocking: the committed bubbles are already visible and remain
-    // usable even when the background route is unavailable.
-    const targetMessage = useChatStore
-        .getState()
-        .messages.find((message) => message.id === targetId);
-    if (targetMessage?.sceneBeatId && !isImpersonation && !skipBeatAnalyses) {
-        maintainNarrativeAfterBeat({
-            character,
-            conversationId,
-            beatId: targetMessage.sceneBeatId,
-            targetMessageId: targetId,
-            beatContent: beatContent || finalContent,
-            stalled,
-            history,
-            sceneContext: params.sceneContext,
-        }).catch((error) => console.error('[Narrative maintenance] failed', error));
     }
 }

@@ -326,17 +326,6 @@ export function importConversationFromFile(): void {
             if (typeof importedConversation.sceneMode === 'boolean') {
                 useChatStore.getState().setSceneMode(convId, importedConversation.sceneMode);
             }
-            if (
-                importedConversation.directedNarrativeVersion === 1 ||
-                importedConversation.directedNarrativeVersion === 2
-            ) {
-                useChatStore
-                    .getState()
-                    .setDirectedNarrativeVersion(
-                        convId,
-                        importedConversation.directedNarrativeVersion
-                    );
-            }
 
             // Modern exports preserve the complete message tree and active-branch flags.
             // Legacy exports had no parentId, so only those are rebuilt as one linear branch.
@@ -413,17 +402,6 @@ export function importConversationFromFile(): void {
                 ...transition,
                 characterRefId: remapRefId(transition.characterRefId),
             });
-            for (const [name, ref] of Object.entries(
-                importedConversation.sceneCharacterOverrides ?? {}
-            )) {
-                useChatStore
-                    .getState()
-                    .setSceneCharacterOverride(
-                        convId,
-                        name,
-                        remapCharacterRef(ref as CharacterRef)
-                    );
-            }
             const remapLocks = (locks: StoryState['locks']): StoryState['locks'] =>
                 Object.fromEntries(
                     Object.entries(locks).map(([path, enabled]) => {
@@ -674,14 +652,12 @@ export function importConversationFromFile(): void {
                         locks: remapLocks(activeState.locks),
                     };
                     await commitStoryStateRevision(restoredState, anchorMessageId);
-                    useChatStore.getState().applyStoryStateRevision({
-                        conversationId: convId,
-                        messageId: anchorMessageId,
-                        storyStateRevisionId: importedActiveStateId,
-                        roster: restoredState.scene.participants
+                    useChatStore.getState().setSceneRoster(
+                        convId,
+                        restoredState.scene.participants
                             .filter((participant) => participant.presence !== 'offstage')
-                            .map((participant) => participant.character.displayName),
-                    });
+                            .map((participant) => participant.character.displayName)
+                    );
                 }
             }
 

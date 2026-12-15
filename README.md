@@ -60,8 +60,6 @@ world (a "Naruto RPG", a "Bleach RPG") where every NPC is a canonical character 
 
 - **Troupe mode**: an AI director picks who speaks next and gives each character a direction.
   Render the scene as one bubble per character, or as a single unified passage.
-- **Directed mode** _(experimental)_: a story state, beat planning and an auditor for longer
-  ensemble scenes.
 
 ### Memory and continuity
 

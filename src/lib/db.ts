@@ -463,11 +463,6 @@ export async function saveStoryState(state: StoryState): Promise<void> {
     await db.put('storyStates', state);
 }
 
-export async function getStoryState(id: string): Promise<StoryState | undefined> {
-    const db = await initDB();
-    return db.get('storyStates', id);
-}
-
 export async function getStoryStatesByConversation(conversationId: string): Promise<StoryState[]> {
     const db = await initDB();
     return db.getAllFromIndex('storyStates', 'by-conversation', conversationId);
@@ -476,11 +471,6 @@ export async function getStoryStatesByConversation(conversationId: string): Prom
 export async function saveSceneBeat(beat: SceneBeatRecord): Promise<void> {
     const db = await initDB();
     await db.put('sceneBeats', beat);
-}
-
-export async function getSceneBeat(id: string): Promise<SceneBeatRecord | undefined> {
-    const db = await initDB();
-    return db.get('sceneBeats', id);
 }
 
 export async function getSceneBeatsByConversation(
@@ -551,153 +541,6 @@ export async function commitStoryStateRevision(
     }
     await tx.done;
     return updatedMessage;
-}
-
-/** All-or-nothing visible beat commit: state, beat journal and transcript share one IDB tx. */
-export async function commitSceneBeat(params: {
-    beat: SceneBeatRecord;
-    storyState: StoryState;
-    messages: Message[];
-    expectedBranchTipId?: string;
-    /** The branch revision the beat was generated from; `undefined` means "none yet". */
-    expectedStoryStateRevisionId?: string;
-}): Promise<void> {
-    const db = await initDB();
-    const tx = db.transaction(
-        ['sceneBeats', 'storyStates', 'messages', 'conversations'],
-        'readwrite'
-    );
-    try {
-        const firstMessage = params.messages[0];
-        const existingMessages = await tx
-            .objectStore('messages')
-            .index('by-conversation')
-            .getAll(params.beat.conversationId);
-        const newIds = new Set(params.messages.map((message) => message.id));
-        const activeMessages = existingMessages.filter((message) => message.isActiveBranch);
-        const currentTip = activeMessages.sort(
-            (left, right) =>
-                right.messageOrder - left.messageOrder ||
-                new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
-        )[0];
-        let replaceableBeatTail: Message[] = [];
-        if (params.expectedBranchTipId && currentTip?.id !== params.expectedBranchTipId) {
-            const expected = activeMessages.find(
-                (message) => message.id === params.expectedBranchTipId
-            );
-            replaceableBeatTail = expected
-                ? activeMessages.filter((message) => message.messageOrder > expected.messageOrder)
-                : [];
-            const replaceableBeatId = replaceableBeatTail[0]?.sceneBeatId;
-            const canReplaceAtomicBeat =
-                !!replaceableBeatId &&
-                replaceableBeatTail.every(
-                    (message) =>
-                        message.role === 'assistant' && message.sceneBeatId === replaceableBeatId
-                );
-            if (!canReplaceAtomicBeat) {
-                throw new DOMException(
-                    'La branche active a changé pendant la génération.',
-                    'StaleBeatError'
-                );
-            }
-        }
-        // The branch's own revision, minus the beat being replaced: a user edit or a planner
-        // pass that landed during generation shows up here; a regenerate does not.
-        const currentRevision = branchRevisionId(
-            activeMessages,
-            new Set(replaceableBeatTail.map((message) => message.id))
-        );
-        if (currentRevision !== params.expectedStoryStateRevisionId) {
-            throw new DOMException(
-                'L’état narratif a changé pendant la génération.',
-                'StaleBeatError'
-            );
-        }
-        const children = new Map<string, Message[]>();
-        for (const message of existingMessages) {
-            if (!message.parentId) continue;
-            const group = children.get(message.parentId) ?? [];
-            group.push(message);
-            children.set(message.parentId, group);
-        }
-        const deactivate = new Set<string>();
-        const queue = existingMessages
-            .filter(
-                (message) => message.parentId === firstMessage.parentId && !newIds.has(message.id)
-            )
-            .map((message) => message.id);
-        while (queue.length > 0) {
-            const id = queue.pop()!;
-            if (deactivate.has(id)) continue;
-            deactivate.add(id);
-            for (const child of children.get(id) ?? []) queue.push(child.id);
-        }
-        for (const message of existingMessages) {
-            if (deactivate.has(message.id) && message.isActiveBranch) {
-                await tx.objectStore('messages').put({ ...message, isActiveBranch: false });
-            }
-        }
-        await tx.objectStore('storyStates').put(params.storyState);
-        await tx.objectStore('sceneBeats').put(params.beat);
-        for (const message of params.messages) await tx.objectStore('messages').put(message);
-        const conversation = await tx.objectStore('conversations').get(params.beat.conversationId);
-        if (conversation) {
-            const activeRoster = params.storyState.scene.participants
-                .filter((p) => p.presence !== 'offstage')
-                .map((p) => p.character.displayName);
-            // The Arc Compass is the user's and the planner's; a beat commit never writes it.
-            await tx.objectStore('conversations').put({
-                ...conversation,
-                activeStoryStateRevisionId: params.storyState.id,
-                sceneRoster: activeRoster,
-                updatedAt: new Date(),
-            });
-        }
-        await tx.done;
-    } catch (error) {
-        // Request errors normally abort IDB transactions automatically. Explicitly abort as
-        // well for synchronous structured-clone failures so earlier queued writes cannot commit.
-        try {
-            tx.abort();
-        } catch {
-            // Already committed/aborted by IndexedDB.
-        }
-        try {
-            await tx.done;
-        } catch {
-            // Preserve the original error below.
-        }
-        throw error;
-    }
-}
-
-/** A crashed/reloaded tab cannot resume promises; expose a truthful, retryable state. */
-export async function markRunningSceneBeatsInterrupted(conversationId?: string): Promise<void> {
-    const db = await initDB();
-    const beats = conversationId
-        ? await db.getAllFromIndex('sceneBeats', 'by-conversation', conversationId)
-        : await db.getAll('sceneBeats');
-    const running = new Set(['directing', 'reflecting', 'composing', 'validating']);
-    if (!beats.some((beat) => running.has(beat.status))) return;
-    const tx = db.transaction('sceneBeats', 'readwrite');
-    for (const beat of beats) {
-        if (!running.has(beat.status)) continue;
-        await tx.store.put({
-            ...beat,
-            status: 'interrupted',
-            errors: [
-                ...beat.errors,
-                {
-                    stage: 'commit',
-                    message: 'Génération interrompue par le rechargement.',
-                    retryable: true,
-                },
-            ],
-            updatedAt: Date.now(),
-        });
-    }
-    await tx.done;
 }
 
 // Lorebook history operations (append-only)

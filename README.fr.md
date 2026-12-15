@@ -63,8 +63,6 @@ est un personnage canonique de l'œuvre.
 
 - **Mode Troupe** : un réalisateur IA choisit qui parle et donne une direction à chaque
   personnage. La scène s'affiche en une bulle par personnage, ou en un seul passage unifié.
-- **Mode dirigé** _(expérimental)_ : un état de l'histoire, une planification des temps forts et
-  un contrôle de cohérence pour les longues scènes d'ensemble.
 
 ### Mémoire et continuité
 

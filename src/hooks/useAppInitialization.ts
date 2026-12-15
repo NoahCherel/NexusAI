@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { useCharacterStore } from '@/stores/character-store';
 import { useChatStore } from '@/stores/chat-store';
-import { initDB, markRunningSceneBeatsInterrupted } from '@/lib/db';
+import { initDB } from '@/lib/db';
 
 /**
  * Hook to initialize IndexedDB and load data on app start.
@@ -24,7 +24,6 @@ export function useAppInitialization() {
                 await initDB();
                 // Ask the browser not to evict our data under storage pressure.
                 void navigator.storage?.persist?.().catch(() => {});
-                await markRunningSceneBeatsInterrupted();
                 await loadCharacters();
             } catch (error) {
                 console.error('App initialization failed:', error);

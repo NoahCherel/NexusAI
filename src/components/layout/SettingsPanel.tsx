@@ -120,14 +120,8 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
         setShowUsageBadge,
         enableTroupeMode,
         setEnableTroupeMode,
-        enableDirectedSceneMode,
-        setEnableDirectedSceneMode,
-        directedAuditMode,
-        setDirectedAuditMode,
         maxSceneSpeakers,
         setMaxSceneSpeakers,
-        sceneReflectionConcurrency,
-        setSceneReflectionConcurrency,
         weeklyBudgetUsd,
         setWeeklyBudgetUsd,
         weeklySpend,
@@ -783,33 +777,6 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
                                             <div className="flex items-center justify-between p-3 border rounded-lg bg-card/50">
                                                 <div>
                                                     <p className="text-sm">
-                                                        Tours dirigés (expérimental)
-                                                    </p>
-                                                    <p className="text-xs text-muted-foreground mt-0.5">
-                                                        Directeur, réflexions parallèles puis
-                                                        composition atomique en bulles séparées.
-                                                    </p>
-                                                </div>
-                                                <Button
-                                                    variant={
-                                                        enableDirectedSceneMode
-                                                            ? 'default'
-                                                            : 'secondary'
-                                                    }
-                                                    size="sm"
-                                                    onClick={() =>
-                                                        setEnableDirectedSceneMode(
-                                                            !enableDirectedSceneMode
-                                                        )
-                                                    }
-                                                    className="w-16"
-                                                >
-                                                    {enableDirectedSceneMode ? 'On' : 'Off'}
-                                                </Button>
-                                            </div>
-                                            <div className="flex items-center justify-between p-3 border rounded-lg bg-card/50">
-                                                <div>
-                                                    <p className="text-sm">
                                                         Intervenants max par beat
                                                     </p>
                                                     <p className="text-xs text-muted-foreground mt-0.5">
@@ -831,62 +798,6 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
                                                     ))}
                                                 </select>
                                             </div>
-                                            {enableDirectedSceneMode && (
-                                                <>
-                                                    <div className="flex items-center justify-between p-3 border rounded-lg bg-card/50">
-                                                        <div>
-                                                            <p className="text-sm">
-                                                                Réflexions simultanées
-                                                            </p>
-                                                            <p className="text-xs text-muted-foreground mt-0.5">
-                                                                Quatre par défaut ; le planificateur
-                                                                respecte aussi les limites du
-                                                                fournisseur.
-                                                            </p>
-                                                        </div>
-                                                        <select
-                                                            value={sceneReflectionConcurrency}
-                                                            onChange={(e) =>
-                                                                setSceneReflectionConcurrency(
-                                                                    Number(e.target.value)
-                                                                )
-                                                            }
-                                                            className="h-8 rounded-md border border-input bg-background px-2 text-sm shrink-0"
-                                                        >
-                                                            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                                                                <option key={n} value={n}>
-                                                                    {n}
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                    </div>
-                                                    <div className="flex items-center justify-between p-3 border rounded-lg bg-card/50">
-                                                        <div>
-                                                            <p className="text-sm">
-                                                                Audit narratif V2
-                                                            </p>
-                                                            <p className="text-xs text-muted-foreground mt-0.5">
-                                                                Shadow observe seulement ; Actif
-                                                                autorise une réécriture qualité.
-                                                            </p>
-                                                        </div>
-                                                        <select
-                                                            value={directedAuditMode}
-                                                            onChange={(event) =>
-                                                                setDirectedAuditMode(
-                                                                    event.target.value as
-                                                                        | 'shadow'
-                                                                        | 'enforce'
-                                                                )
-                                                            }
-                                                            className="h-8 rounded-md border border-input bg-background px-2 text-sm shrink-0"
-                                                        >
-                                                            <option value="shadow">Shadow</option>
-                                                            <option value="enforce">Actif</option>
-                                                        </select>
-                                                    </div>
-                                                </>
-                                            )}
                                         </div>
                                     )}
 
