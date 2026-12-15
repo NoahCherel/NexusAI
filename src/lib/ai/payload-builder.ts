@@ -354,10 +354,8 @@ export async function buildConversationPayload(
             excludePostHistory: true,
             engineSystemBlock,
             suppressScratchpadInstruction: !scratchpadOn,
-            canonDossiers: canon.injectDossiers === false ? undefined : canon.canonDossiers,
             arc: canon.arc,
             arcOutline: canon.arcOutline,
-            canonTokenBudget: canon.canonTokenBudget,
         });
     }
 
@@ -476,6 +474,11 @@ export async function buildConversationPayload(
         // DYNAMIC zone: everything per-turn, rendered once after the history. Impersonation
         // stays context-light (no canon/RAG/journal) as before.
         const dynamicBlock = buildDynamicContextBlock({
+            canonDossiers:
+                isImpersonation || canon.injectDossiers === false
+                    ? undefined
+                    : canon.canonDossiers,
+            canonTokenBudget: canon.canonTokenBudget,
             lorebookEntries: templatePlacesLorebook ? undefined : activeEntries,
             longTermMemory: templatePlacesMemory ? undefined : longTermMemory,
             rpJournal: isImpersonation ? undefined : canon.rpJournal,

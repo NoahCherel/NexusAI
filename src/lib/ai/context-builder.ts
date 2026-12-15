@@ -296,14 +296,9 @@ export function buildSystemPrompt(
         longTermMemory?: string[];
         recentMessages?: Message[];
         excludePostHistory?: boolean;
-        // Canon Codex: immutable dossiers for the NPCs on stage (sticky cast). Rendered in
-        // deterministic (alphabetical) order so the cached prefix doesn't flap.
-        canonDossiers?: CanonDossier[];
         // Full canonical arc outline (Director/GM meta-knowledge — static per work).
         arc?: ArcCompass;
         arcOutline?: string;
-        // Approx token budget for all injected canon dossiers (default 1200).
-        canonTokenBudget?: number;
         // RP Engine behavioral rules (player autonomy, knowledge limits, dialogue/narration
         // discipline, ban list). Injected before the scene-specific blocks. Already resolved
         // (no {{user}} left). Omitted for impersonation, which uses its own contract.
@@ -416,30 +411,6 @@ export function buildSystemPrompt(
         prompt += `\n\n${options.engineSystemBlock}`;
     }
 
-    // ===== Canon Codex: immutable ground truth for the sticky cast. Alphabetical order so
-    // the cached prefix is deterministic. The per-playthrough RP journal is dynamic and
-    // rendered after history. =====
-    if (options.canonDossiers && options.canonDossiers.length > 0) {
-        const budget = options.canonTokenBudget ?? 1200;
-        let used = 0;
-        const blocks: string[] = [];
-        const ordered = [...options.canonDossiers].sort((a, b) =>
-            a.character.localeCompare(b.character)
-        );
-        for (const d of ordered) {
-            const body = formatCanonDossier(d);
-            const cost = countTokens(body);
-            if (used + cost > budget) continue;
-            used += cost;
-            blocks.push(
-                `[CANON — ${d.character} (ground truth, as of ${d.timelineCap}). This is who ${d.character} IS. ` +
-                    `RP events layer on top and never overwrite this. Never contradict this personality, voice, or canonical relationships, ` +
-                    `and never act on knowledge from beyond ${d.timelineCap}.]\n${body}`
-            );
-        }
-        if (blocks.length > 0) prompt += `\n\n${blocks.join('\n\n')}`;
-    }
-
     // ===== Director framing + the (static) canonical arc map. The moving parts — current
     // position, next beat, due-to-appear — are rendered in the dynamic context block. =====
     // Arc Compass is ON by default — only an explicit `enabled: false` turns it off.
@@ -473,6 +444,13 @@ export function buildSystemPrompt(
 
 /** Everything `buildDynamicContextBlock` may render — all of it is per-turn material. */
 export interface DynamicContextOptions {
+    /**
+     * Canon Codex dossiers for the sticky cast, ordered most-recently-seen first. Kept in
+     * the dynamic zone so cast changes never invalidate the cached system prompt.
+     */
+    canonDossiers?: CanonDossier[];
+    /** Total token budget for the rendered canon block, headers included (default 1200). */
+    canonTokenBudget?: number;
     /** Active lorebook entries (when the template does NOT place them via {{lorebook}}). */
     lorebookEntries?: LorebookEntry[];
     /** Long-term memory / notes (when the template does NOT place them via {{memory}}). */
@@ -497,6 +475,11 @@ export interface DynamicContextOptions {
     scratchpad?: string;
 }
 
+const CANON_BLOCK_HEADER =
+    '[CANON — ground truth for the characters below, each as of their timeline cap. ' +
+    'RP events layer on top and never overwrite it. Never contradict their personality, ' +
+    'voice or canonical relationships, and never use knowledge from beyond their cap.]';
+
 /**
  * Render the per-turn context as ONE block, placed AFTER the chat history (in the
  * post-history message). Keeping every per-turn element out of the system prompt is what
@@ -504,6 +487,25 @@ export interface DynamicContextOptions {
  */
 export function buildDynamicContextBlock(options: DynamicContextOptions): string {
     const parts: string[] = [];
+
+    // Canon opens the dynamic block, BEFORE the RP journal, so the model reads ground truth
+    // first and per-playthrough developments layered on top. Preserves caller order (most
+    // recently seen in stickyCast first) and budgets headers + bodies together.
+    if (options.canonDossiers && options.canonDossiers.length > 0) {
+        const budget = options.canonTokenBudget ?? 1200;
+        if (countTokens(CANON_BLOCK_HEADER) <= budget) {
+            let rendered = CANON_BLOCK_HEADER;
+            let kept = 0;
+            for (const d of options.canonDossiers) {
+                const section = `### ${d.character} (as of ${d.timelineCap})\n${formatCanonDossier(d)}`;
+                const candidate = `${rendered}\n\n${section}`;
+                if (countTokens(candidate) > budget) continue;
+                rendered = candidate;
+                kept++;
+            }
+            if (kept > 0) parts.push(rendered);
+        }
+    }
 
     if (options.lorebookEntries && options.lorebookEntries.length > 0) {
         parts.push(formatLorebookEntries(options.lorebookEntries));

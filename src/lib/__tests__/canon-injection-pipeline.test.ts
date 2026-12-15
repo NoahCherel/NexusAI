@@ -111,39 +111,41 @@ describe('STEP 1 — getActiveCanonNames detects casting names in recent message
     });
 });
 
-describe('STEP 2 — buildSystemPrompt only renders FULL ENABLED dossiers', () => {
+describe('STEP 2 — buildDynamicContextBlock renders FULL ENABLED dossiers before the journal', () => {
     it('injects a full enabled dossier when active', () => {
-        const prompt = buildSystemPrompt(card, [], {
-            template: '{{scenario}}',
+        const dynamic = buildDynamicContextBlock({
             canonDossiers: [fullDossier('Naruto Uzumaki')],
         });
-        expect(prompt).toContain('[CANON — Naruto Uzumaki');
-        expect(prompt).toContain('young shinobi');
+        expect(dynamic).toContain('[CANON — ground truth for the characters below');
+        expect(dynamic).toContain('### Naruto Uzumaki (as of S1E5)');
+        expect(dynamic).toContain('young shinobi');
         // Anti-contradiction guardrail wording
-        expect(prompt).toContain('Never contradict this personality');
+        expect(dynamic).toContain('Never contradict their personality');
     });
 
-    it('layers the in-this-RP journal in the dynamic zone, never overwriting canon', () => {
-        // Canon (immutable) lives in the stable system prompt; the journal (grows each
-        // beat) lives in the dynamic context block rendered after history.
+    it('layers the in-this-RP journal right after canon in the dynamic zone, keeping system prompt clean', () => {
         const prompt = buildSystemPrompt(card, [], {
             template: '{{scenario}}',
-            canonDossiers: [fullDossier('Naruto Uzumaki')],
         });
         const dynamic = buildDynamicContextBlock({
+            canonDossiers: [fullDossier('Naruto Uzumaki')],
             rpJournal: { 'Naruto Uzumaki': ['Lost his headband in the river.'] },
             activeCastNames: ['Naruto Uzumaki'],
         });
-        expect(prompt).toContain('[CANON — Naruto Uzumaki');
+        expect(prompt).not.toContain('[CANON —');
         expect(prompt).not.toContain('[IN THIS RP —');
+        expect(dynamic).toContain('### Naruto Uzumaki (as of S1E5)');
         expect(dynamic).toContain('[IN THIS RP — Naruto Uzumaki');
         expect(dynamic).toContain('Lost his headband in the river');
+        expect(dynamic.indexOf('[CANON —')).toBeLessThan(dynamic.indexOf('[IN THIS RP —'));
     });
 
     it('renders nothing when the dossier list is empty (no active casting)', () => {
         const prompt = buildSystemPrompt(card, [], { template: '{{scenario}}' });
+        const dynamic = buildDynamicContextBlock({});
         expect(prompt).not.toContain('[CANON —');
-        expect(prompt).not.toContain('[IN THIS RP —');
+        expect(dynamic).not.toContain('[CANON —');
+        expect(dynamic).not.toContain('[IN THIS RP —');
     });
 
     it('the REAL isInjectable filter drops stubs and disabled dossiers (buildCanonOptions)', async () => {
@@ -155,14 +157,42 @@ describe('STEP 2 — buildSystemPrompt only renders FULL ENABLED dossiers', () =
         expect(opts.canonDossiers?.map((d) => d.character)).toEqual(['Naruto Uzumaki']);
         expect(opts.injectionMeta?.ignoredStubs).toEqual(['Sasuke Uchiha']);
         expect(opts.injectionMeta?.ignoredDisabled).toEqual(['Sakura Haruno']);
-        // And the prompt renders ONLY the injectable one.
-        const prompt = buildSystemPrompt(card, [], {
-            template: '{{scenario}}',
+        // And the dynamic block renders ONLY the injectable one.
+        const dynamic = buildDynamicContextBlock({
             canonDossiers: opts.canonDossiers,
         });
-        expect(prompt).toContain('[CANON — Naruto Uzumaki');
-        expect(prompt).not.toContain('[CANON — Sasuke Uchiha');
-        expect(prompt).not.toContain('[CANON — Sakura Haruno');
+        expect(dynamic).toContain('### Naruto Uzumaki (as of S1E5)');
+        expect(dynamic).not.toContain('Sasuke Uchiha');
+        expect(dynamic).not.toContain('Sakura Haruno');
+    });
+
+    it('orders active dossiers by recency in stickyCast (most recently seen first)', async () => {
+        const { getCanonDossiersByWork } = await import('@/lib/db');
+        vi.mocked(getCanonDossiersByWork).mockResolvedValueOnce([
+            fullDossier('Alice'),
+            fullDossier('Zoro'),
+            fullDossier('Mina'),
+        ]);
+        const multiCard: CharacterCard = {
+            ...card,
+            canonCast: ['Alice', 'Zoro', 'Mina'],
+        };
+        const conv = {
+            id: 'conv1',
+            characterId: multiCard.id,
+            title: 'Recency',
+            stickyCast: { Alice: 2, Mina: 8, Zoro: 5 },
+            createdAt: new Date(0),
+            updatedAt: new Date(0),
+        } as Conversation;
+        // 10 filler messages, with Zoro mentioned in the last one (lastSeen = 10).
+        const history = [
+            ...Array.from({ length: 9 }, () => msg('Quiet road.')),
+            msg('Zoro draws his blade.'),
+        ];
+        const opts = await buildCanonOptions(multiCard, conv, history);
+        // Zoro (10) > Mina (8) > Alice (2) — recency beats alphabetical order.
+        expect(opts.canonDossiers?.map((d) => d.character)).toEqual(['Zoro', 'Mina', 'Alice']);
     });
 });
 

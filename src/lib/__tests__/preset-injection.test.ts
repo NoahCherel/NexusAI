@@ -168,8 +168,11 @@ describe('Casting dossiers switch', () => {
         const off = await build({ canonOptions: canonOptions(false) });
         const on = await build({ canonOptions: canonOptions(undefined) });
         expect(off.systemPrompt).not.toContain('DOSSIER_MARKER');
+        expect(off.effectivePostHistory).not.toContain('DOSSIER_MARKER');
         expect(off.effectivePostHistory).toContain('JOURNAL_MARKER');
-        expect(on.systemPrompt).toContain('DOSSIER_MARKER');
+        expect(on.systemPrompt).not.toContain('DOSSIER_MARKER');
+        expect(on.effectivePostHistory).toContain('DOSSIER_MARKER');
+        expect(on.effectivePostHistory).toContain('JOURNAL_MARKER');
     });
 });
 

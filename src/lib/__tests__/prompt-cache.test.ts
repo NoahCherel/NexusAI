@@ -142,6 +142,61 @@ describe('stable/dynamic zone split', () => {
             'hidden leaf village'
         );
     });
+
+    it('system prompt is byte-identical when the sticky cast changes', async () => {
+        const rukia = {
+            work: 'Bleach',
+            character: 'Rukia Kuchiki',
+            timelineCap: 'S1E20',
+            identity: 'Composed Soul Reaper of Squad 13.',
+            backstory: 'Assigned to Karakura Town.',
+            relationships: [],
+            fetchedAt: 0,
+        };
+        const renji = {
+            work: 'Bleach',
+            character: 'Renji Abarai',
+            timelineCap: 'S1E20',
+            identity: 'Fierce lieutenant of Squad 6.',
+            backstory: 'Childhood friend of Rukia.',
+            relationships: [],
+            fetchedAt: 0,
+        };
+        const base = {
+            mode: 'generate' as const,
+            character: card,
+            activeEntries: [],
+            history: [msg('hello')],
+            activePreset: preset(),
+            activeEngine: null,
+            maxContextTokens: 8192,
+            maxOutputTokens: 1000,
+        };
+
+        const turn1 = await buildConversationPayload({
+            ...base,
+            canonOptions: { canonDossiers: [rukia] },
+        });
+        const turn2 = await buildConversationPayload({
+            ...base,
+            canonOptions: { canonDossiers: [renji, rukia] },
+        });
+
+        expect(turn1.systemPrompt).toBe(turn2.systemPrompt);
+        expect(turn1.systemPrompt).not.toContain('Rukia Kuchiki');
+        expect(turn2.systemPrompt).not.toContain('Renji Abarai');
+        expect(turn1.effectivePostHistory).toContain('### Rukia Kuchiki (as of S1E20)');
+        expect(turn2.effectivePostHistory).toContain('### Renji Abarai (as of S1E20)');
+
+        // Impersonation never injects canon dossiers.
+        const imp = await buildConversationPayload({
+            ...base,
+            mode: 'impersonate',
+            canonOptions: { canonDossiers: [rukia] },
+        });
+        expect(imp.systemPrompt).not.toContain('Rukia Kuchiki');
+        expect(imp.effectivePostHistory ?? '').not.toContain('Rukia Kuchiki');
+    });
 });
 
 describe('continue-in-place (providers without prefill)', () => {

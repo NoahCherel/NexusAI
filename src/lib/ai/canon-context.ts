@@ -259,11 +259,28 @@ export async function buildCanonOptions(
         }
     }
 
-    const activeNameList = Object.keys(sticky).sort((a, b) => a.localeCompare(b));
+    // Sort by recency in stickyCast (most recently seen first, alphabetical on ties) so
+    // the dynamic canon budget drops the oldest off-stage character first.
+    const stickyLower = new Map<string, number>();
+    for (const [name, lastSeen] of Object.entries(sticky)) {
+        const key = name.toLowerCase();
+        const prev = stickyLower.get(key);
+        if (prev === undefined || lastSeen > prev) stickyLower.set(key, lastSeen);
+    }
+    const activeNameList = Object.keys(sticky).sort(
+        (a, b) => (sticky[b] ?? 0) - (sticky[a] ?? 0) || a.localeCompare(b)
+    );
     const activeNames = new Set(activeNameList.map((n) => n.toLowerCase()));
 
     // Partition for diagnostics: injected vs stub vs disabled, among mentioned cast members.
-    const mentioned = all.filter((d) => activeNames.has(d.character.toLowerCase()));
+    const mentioned = all
+        .filter((d) => activeNames.has(d.character.toLowerCase()))
+        .sort(
+            (a, b) =>
+                (stickyLower.get(b.character.toLowerCase()) ?? 0) -
+                    (stickyLower.get(a.character.toLowerCase()) ?? 0) ||
+                a.character.localeCompare(b.character)
+        );
     const injected = mentioned.filter(isInjectable);
     const ignoredStubs = mentioned.filter((d) => d.stub).map((d) => d.character);
     const ignoredDisabled = mentioned
