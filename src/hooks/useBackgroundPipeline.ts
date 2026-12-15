@@ -14,6 +14,7 @@ import { getConversationPersona } from '@/hooks/useConversationPersona';
 import { useEffect, useRef } from 'react';
 import type { CharacterCard } from '@/types/character';
 import type { Message } from '@/types/chat';
+import type { MemorySummary } from '@/types/rag';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useChatStore } from '@/stores/chat-store';
 import { backgroundAICall } from '@/lib/ai/background-ai';
@@ -27,12 +28,12 @@ import { getAdaptiveChunkSize } from '@/lib/ai/message-quality';
  */
 const CATCHUP_L0_PER_RUN = 3;
 import {
-    shouldCreateL0Summary,
     shouldCreateL1Summary,
     shouldCreateL2Summary,
-    getNextChunkToSummarize,
     getL0SummariesForL1,
     getL1SummariesForL2,
+    isSummaryOnBranch,
+    planNextFragment,
     parseSummarizationResponse,
     buildL0Prompt,
     buildL1Prompt,
@@ -66,12 +67,13 @@ export function useBackgroundPipeline({
     messages,
     currentApiKey,
 }: UseBackgroundPipelineParams): { runPostBeat: (params: PostBeatParams) => void } {
-    const lastSummarizedCount = useRef(0); // Track last summarized message count
+    // Track the last settled message (`messages.at(-2)`) already evaluated so streaming chunks
+    // don't re-trigger DB reads and switching to a shorter branch still runs summarization.
+    const lastSettledTipId = useRef<string | undefined>(undefined);
 
-    // The count is per-conversation: without this reset, leaving a 300-message chat
-    // would silently block summaries in any shorter conversation opened after it.
+    // Per-conversation: reset when switching chats so another conversation's tip never blocks.
     useEffect(() => {
-        lastSummarizedCount.current = 0;
+        lastSettledTipId.current = undefined;
     }, [activeConversationId]);
     const isSummarizingRef = useRef(false); // Concurrency guard for summarization
 
@@ -86,13 +88,20 @@ export function useBackgroundPipeline({
             // Concurrency guard: prevent overlapping summary runs
             if (isSummarizingRef.current) return;
 
-            // Skip if message count hasn't changed since last summarization
-            if (messages.length <= lastSummarizedCount.current) return;
+            // Skip while the settled tip (the message just before the potentially streaming
+            // last message) has not changed.
+            const settledTipId = messages.at(-2)?.id;
+            if (!settledTipId || settledTipId === lastSettledTipId.current) return;
 
             isSummarizingRef.current = true;
             try {
                 const activePersona = getConversationPersona(activeConversationId).persona;
-                const existingSummaries = await getSummariesByConversation(activeConversationId);
+                const branchIds = new Set(messages.map((m) => m.id));
+                const filterBranch = (list: MemorySummary[]) =>
+                    list.filter((s) => isSummaryOnBranch(s, branchIds));
+                const existingSummaries = filterBranch(
+                    await getSummariesByConversation(activeConversationId)
+                );
                 // The persona stamped on the messages wins (persona-at-send-time); the
                 // active persona is only the legacy fallback for unstamped messages.
                 const lastUserSpeaker = [...messages]
@@ -100,8 +109,8 @@ export function useBackgroundPipeline({
                     .find((m) => m.role === 'user' && m.speaker?.name)?.speaker?.name;
                 const userName = lastUserSpeaker || activePersona?.name || 'You';
 
-                // Adaptive chunk size based on message quality/density
-                const recentMsgs = messages.slice(-15);
+                // Adaptive chunk size based on settled message quality/density
+                const recentMsgs = messages.slice(0, -1).slice(-15);
                 const adaptiveChunkSize = getAdaptiveChunkSize(
                     recentMsgs.map((m) => ({ role: m.role, content: m.content })),
                     DEFAULT_CHUNK_SIZE
@@ -140,21 +149,16 @@ export function useBackgroundPipeline({
                     const current =
                         produced === 0
                             ? existingSummaries
-                            : await getSummariesByConversation(activeConversationId);
-                    if (!shouldCreateL0Summary(messages.length, current, adaptiveChunkSize)) break;
+                            : filterBranch(await getSummariesByConversation(activeConversationId));
+                    const planned = planNextFragment(messages, current, adaptiveChunkSize);
+                    if (!planned) break;
 
-                    const chunk = getNextChunkToSummarize(messages, current, adaptiveChunkSize);
-                    if (!chunk) break;
-
-                    const startIdx = current
-                        .filter((s) => s.level === 0)
-                        .reduce((max, s) => Math.max(max, s.messageRange[1]), 0);
+                    const { chunk, startIdx } = planned;
                     const endIdx = startIdx + chunk.length;
 
                     console.log(
                         `[RAG] Creating L0 summary for messages ${startIdx}-${endIdx} (adaptive chunk=${adaptiveChunkSize})`
                     );
-                    lastSummarizedCount.current = messages.length;
 
                     const result = await backgroundAICall({
                         systemPrompt: SUMMARIZATION_PROMPT_L0,
@@ -182,8 +186,10 @@ export function useBackgroundPipeline({
                     console.log('[RAG] L0 summary created:', summary.id);
                 }
 
-                // Check L1 (section summary from L0s)
-                const updatedSummaries = await getSummariesByConversation(activeConversationId);
+                // Check L1 (section summary from L0s on the active branch)
+                const updatedSummaries = filterBranch(
+                    await getSummariesByConversation(activeConversationId)
+                );
                 if (shouldCreateL1Summary(updatedSummaries)) {
                     const l0s = getL0SummariesForL1(updatedSummaries);
                     if (l0s) {
@@ -227,8 +233,10 @@ export function useBackgroundPipeline({
                     console.log('[RAG] L1 not needed yet');
                 }
 
-                // Check L2 (arc summary from L1s)
-                const finalSummaries = await getSummariesByConversation(activeConversationId);
+                // Check L2 (arc summary from L1s on the active branch)
+                const finalSummaries = filterBranch(
+                    await getSummariesByConversation(activeConversationId)
+                );
                 if (shouldCreateL2Summary(finalSummaries)) {
                     const l1s = getL1SummariesForL2(finalSummaries);
                     if (l1s) {
@@ -276,13 +284,10 @@ export function useBackgroundPipeline({
             } catch (error) {
                 console.error('[RAG] Hierarchical summary error:', error);
             } finally {
-                // ALWAYS record the evaluated length — the effect re-fires on every
+                // ALWAYS record the evaluated settled tip — the effect re-fires on every
                 // stream chunk (messages identity changes), and without this the "no
                 // summary due" path re-ran its IndexedDB reads dozens of times per reply.
-                lastSummarizedCount.current = Math.max(
-                    lastSummarizedCount.current,
-                    messages.length
-                );
+                lastSettledTipId.current = settledTipId;
                 isSummarizingRef.current = false;
             }
         };

@@ -10,6 +10,8 @@ import {
     getL0SummariesForL1,
     getL1SummariesForL2,
     parseSummarizationResponse,
+    isSummaryOnBranch,
+    planNextFragment,
     SUMMARY_MAX_TOKENS,
 } from '../ai/hierarchical-summarizer';
 import { normalizeThinkText } from '../ai/background-ai';
@@ -224,5 +226,103 @@ describe('normalizeThinkText', () => {
                 'strict-remove-blocks'
             )
         ).toBe('{"summary": "Done", "keyFacts": []}');
+    });
+});
+
+describe('isSummaryOnBranch', () => {
+    const branch = new Set(['m0', 'm1', 'm2', 'b3', 'b4']);
+
+    it('returns true when anchorMessageId is in the active branch', () => {
+        const s = mockSummary({ messageRange: [0, 5], anchorMessageId: 'b4' });
+        expect(isSummaryOnBranch(s, branch)).toBe(true);
+    });
+
+    it('returns false when anchorMessageId belongs to a sibling branch', () => {
+        const s = mockSummary({ messageRange: [0, 5], anchorMessageId: 'a4' });
+        expect(isSummaryOnBranch(s, branch)).toBe(false);
+    });
+
+    it('returns true for a legacy summary with neither anchor nor branchPath', () => {
+        const s = mockSummary({ messageRange: [0, 5] });
+        expect(isSummaryOnBranch(s, branch)).toBe(true);
+    });
+
+    it('uses bounded range end on legacy branchPath instead of matching shared roots', () => {
+        const siblingLegacy = mockSummary({
+            messageRange: [0, 5],
+            branchPath: ['m0', 'm1', 'm2', 'a3', 'a4'],
+        });
+        expect(isSummaryOnBranch(siblingLegacy, branch)).toBe(false);
+
+        const sharedPrefixLegacy = mockSummary({
+            messageRange: [0, 3],
+            branchPath: ['m0', 'm1', 'm2', 'a3', 'a4'],
+        });
+        expect(isSummaryOnBranch(sharedPrefixLegacy, branch)).toBe(true);
+    });
+});
+
+describe('planNextFragment', () => {
+    it('planNextFragment never includes the last message', () => {
+        const ten = mockMessages(10);
+        expect(planNextFragment(ten, [], 10)).toBeNull();
+
+        const eleven = mockMessages(11);
+        const planned = planNextFragment(eleven, [], 10);
+        expect(planned).not.toBeNull();
+        expect(planned!.startIdx).toBe(0);
+        expect(planned!.chunk).toHaveLength(10);
+        expect(planned!.chunk.map((m) => m.id)).toEqual(eleven.slice(0, 10).map((m) => m.id));
+        expect(planned!.chunk.some((m) => m.id === eleven[10].id)).toBe(false);
+        expect(planned!.previousFragment).toBeUndefined();
+    });
+
+    it('links previousFragment to the on-branch L0 ending at startIdx', () => {
+        const msgs = mockMessages(21);
+        const first = mockSummary({
+            id: 'l0-first',
+            level: 0,
+            messageRange: [0, 10],
+            anchorMessageId: msgs[9].id,
+        });
+        const planned = planNextFragment(msgs, [first], 10);
+        expect(planned).not.toBeNull();
+        expect(planned!.startIdx).toBe(10);
+        expect(planned!.chunk.map((m) => m.id)).toEqual(msgs.slice(10, 20).map((m) => m.id));
+        expect(planned!.previousFragment?.id).toBe('l0-first');
+    });
+
+    it('planNextFragment resumes after a fork', () => {
+        // Branch A and Branch B share messages 0..5, then fork at index 6.
+        const shared = mockMessages(6);
+        const branchB: Message[] = [
+            ...shared,
+            ...Array.from({ length: 5 }, (_, i) => ({
+                id: `b-${6 + i}`,
+                conversationId: 'conv-1',
+                parentId: i === 0 ? shared[5].id : `b-${5 + i}`,
+                role: (6 + i) % 2 === 0 ? ('user' as const) : ('assistant' as const),
+                content: `Branch B ${6 + i}`,
+                createdAt: new Date(Date.now() + (6 + i) * 1000),
+                isActiveBranch: true,
+                messageOrder: 7 + i,
+                regenerationIndex: 0,
+            })),
+        ];
+
+        // L0 [0, 10] was anchored on sibling branch A (a-9).
+        const branchAL0 = mockSummary({
+            id: 'l0-branch-a',
+            level: 0,
+            messageRange: [0, 10],
+            anchorMessageId: 'a-9',
+        });
+
+        const planned = planNextFragment(branchB, [branchAL0], 10);
+        expect(planned).not.toBeNull();
+        expect(planned!.startIdx).toBe(0);
+        expect(planned!.chunk).toHaveLength(10);
+        expect(planned!.chunk.map((m) => m.id)).toEqual(branchB.slice(0, 10).map((m) => m.id));
+        expect(planned!.previousFragment).toBeUndefined();
     });
 });

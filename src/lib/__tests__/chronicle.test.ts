@@ -166,6 +166,26 @@ describe('buildChronicle', () => {
         expect(r.text).toContain('LEGACY');
     });
 
+    it('buildChronicle drops other-branch summaries', async () => {
+        // Both branches share root messages m1, m2 before forking into a3/a4 vs b3/b4.
+        const activeAnchored = summary(1, [0, 4], prose('ACTIVE-B', 100), {
+            anchorMessageId: 'b4',
+        });
+        const otherAnchored = summary(1, [0, 4], prose('SIBLING-A-ANCHOR', 100), {
+            anchorMessageId: 'a4',
+        });
+        const otherLegacySharedRoot = summary(1, [0, 4], prose('SIBLING-A-LEGACY', 100), {
+            branchPath: ['m1', 'm2', 'a3', 'a4'],
+        });
+        mockedGet.mockResolvedValue([activeAnchored, otherAnchored, otherLegacySharedRoot]);
+
+        const r = await buildChronicle('conv-1', 20_000, 10, ['m1', 'm2', 'b3', 'b4']);
+
+        expect(r.text).toContain('ACTIVE-B');
+        expect(r.text).not.toContain('SIBLING-A-ANCHOR');
+        expect(r.text).not.toContain('SIBLING-A-LEGACY');
+    });
+
     it('lists the Arcs it had to omit instead of renumbering silently', async () => {
         const arcs = [
             summary(2, [0, 150], prose('ARC-ONE', 300), { id: 'a1' }),

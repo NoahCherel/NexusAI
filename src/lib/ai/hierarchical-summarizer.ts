@@ -110,6 +110,53 @@ RULES:
 }`;
 
 /**
+ * Whether a summary belongs to the active branch (`branchIds`).
+ * - With `anchorMessageId`: the anchor must be in `branchIds`.
+ * - With legacy `branchPath`: check `branchPath[min(range[1], len) - 1]`.
+ * - Without either (legacy pre-branch summary): always included (`true`).
+ */
+export function isSummaryOnBranch(s: MemorySummary, branchIds: ReadonlySet<string>): boolean {
+    if (s.anchorMessageId !== undefined) {
+        return branchIds.has(s.anchorMessageId);
+    }
+    if (s.branchPath && s.branchPath.length > 0) {
+        const idx = Math.min(s.messageRange[1], s.branchPath.length) - 1;
+        return idx >= 0 ? branchIds.has(s.branchPath[idx]) : true;
+    }
+    return true;
+}
+
+/**
+ * Pure planner for the next L0 fragment on the active branch:
+ * - Only considers settled messages (`messages.slice(0, -1)`), so a streaming tip is never
+ *   summarized mid-flight.
+ * - Filters summaries to the active branch before measuring coverage.
+ * - Returns `previousFragment`: the on-branch L0 whose `messageRange[1] === startIdx`.
+ */
+export function planNextFragment(
+    messages: Message[],
+    summaries: MemorySummary[],
+    chunkSize: number
+): { chunk: Message[]; startIdx: number; previousFragment?: MemorySummary } | null {
+    if (chunkSize <= 0) return null;
+    const settled = messages.slice(0, -1);
+    if (settled.length === 0) return null;
+
+    const branchIds = new Set(messages.map((m) => m.id));
+    const branchL0s = summaries.filter((s) => s.level === 0 && isSummaryOnBranch(s, branchIds));
+    const startIdx =
+        branchL0s.length > 0 ? Math.max(...branchL0s.map((s) => s.messageRange[1])) : 0;
+
+    if (settled.length - startIdx < chunkSize) return null;
+
+    const chunk = settled.slice(startIdx, startIdx + chunkSize);
+    const previousFragment =
+        startIdx > 0 ? branchL0s.find((s) => s.messageRange[1] === startIdx) : undefined;
+
+    return { chunk, startIdx, previousFragment };
+}
+
+/**
  * Check if a new L0 summary is needed based on message count.
  * Uses actual message ranges from existing summaries rather than assuming fixed chunk sizes.
  * @param chunkSize - Dynamic chunk size (default: DEFAULT_CHUNK_SIZE)
@@ -439,12 +486,7 @@ export async function buildChronicle(
 
     if (activeBranchMessageIds && activeBranchMessageIds.length > 0) {
         const branchSet = new Set(activeBranchMessageIds);
-        summaries = summaries.filter((s) =>
-            // Legacy summaries without branchPath stay (graceful degradation).
-            s.branchPath && s.branchPath.length > 0
-                ? s.branchPath.some((id) => branchSet.has(id))
-                : true
-        );
+        summaries = summaries.filter((s) => isSummaryOnBranch(s, branchSet));
     }
 
     // Coverage is measured BEFORE the eviction filter: it is what the pipeline has summarized
