@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, Sparkles, Upload, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,7 +9,28 @@ import { Label } from '@/components/ui/label';
 import { useSettingsStore } from '@/stores';
 import { DEFAULT_SYSTEM_PROMPT_TEMPLATE, DEFAULT_PRESETS, type APIPreset } from '@/types/preset';
 import { useNotificationStore } from '@/components/ui/api-notification';
-import { useRef } from 'react';
+import { getModelReasoningInfo, resolveReasoningEffort } from '@/lib/ai/model-catalog';
+import {
+    legacyReasoningSetting,
+    parseReasoningSetting,
+    REASONING_EFFORTS,
+    type ModelReasoningInfo,
+    type ReasoningEffort,
+    type ReasoningSetting,
+} from '@/lib/ai/reasoning-effort';
+
+const REASONING_OPTIONS: readonly ReasoningSetting[] = ['auto', ...REASONING_EFFORTS];
+
+const REASONING_LABELS: Record<ReasoningSetting, string> = {
+    auto: 'Défaut du modèle',
+    none: 'Désactivé',
+    minimal: 'Minimal',
+    low: 'Bas',
+    medium: 'Moyen',
+    high: 'Élevé',
+    xhigh: 'Très élevé',
+    max: 'Maximum',
+};
 
 export function PresetEditor() {
     const { addNotification, updateNotification } = useNotificationStore();
@@ -43,16 +64,46 @@ export function PresetEditor() {
 
     const activePreset = presets.find((p) => p.id === activePresetId);
     const globals = useSettingsStore();
-    const reasoning = activePreset?.enableReasoning ?? globals.enableReasoning;
+    const reasoningEffort: ReasoningSetting =
+        activePreset?.reasoningEffort ?? globals.reasoningEffort;
     const flex = activePreset?.useFlexTier ?? globals.useFlexTier;
-    const setReasoning = () =>
-        activePreset?.enableReasoning !== undefined
-            ? updatePreset(activePreset.id, { enableReasoning: !reasoning })
-            : globals.setEnableReasoning(!reasoning);
+    const setReasoningEffort = (effort: ReasoningSetting) =>
+        activePreset?.reasoningEffort !== undefined
+            ? updatePreset(activePreset.id, { reasoningEffort: effort })
+            : globals.setReasoningEffort(effort);
     const setFlex = () =>
         activePreset?.useFlexTier !== undefined
             ? updatePreset(activePreset.id, { useFlexTier: !flex })
             : globals.setUseFlexTier(!flex);
+
+    const previewKey = `${globals.activeProvider}\0${globals.activeModel}\0${reasoningEffort}`;
+    const [reasoningPreview, setReasoningPreview] = useState<{
+        key: string;
+        info: ModelReasoningInfo | null | undefined;
+        resolved: ReasoningEffort | undefined;
+    } | null>(null);
+
+    useEffect(() => {
+        if (globals.activeProvider === 'openai' || reasoningEffort === 'auto') return;
+        let cancelled = false;
+        Promise.all([
+            getModelReasoningInfo(globals.activeProvider, globals.activeModel),
+            resolveReasoningEffort(globals.activeProvider, globals.activeModel, reasoningEffort),
+        ]).then(([info, resolved]) => {
+            if (!cancelled) {
+                setReasoningPreview({ key: previewKey, info, resolved });
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        globals.activeProvider,
+        globals.activeModel,
+        globals.nanogptModels,
+        reasoningEffort,
+        previewKey,
+    ]);
 
     const handleCreatePreset = () => {
         const newPreset: APIPreset = {
@@ -153,11 +204,10 @@ export function PresetEditor() {
                         json.assistant_prefill ?? json.assistantPrefill ?? base.assistantPrefill,
 
                     // Misc
-                    enableReasoning:
-                        json.enable_reasoning ??
-                        json.enableReasoning ??
-                        base.enableReasoning ??
-                        false,
+                    reasoningEffort:
+                        parseReasoningSetting(json.reasoning_effort ?? json.reasoningEffort) ??
+                        legacyReasoningSetting(json.enable_reasoning ?? json.enableReasoning) ??
+                        base.reasoningEffort,
                     useFlexTier:
                         json.use_flex_tier ??
                         json.useFlexTier ??
@@ -199,6 +249,35 @@ export function PresetEditor() {
     const update = (updates: Partial<APIPreset>) => {
         updatePreset(activePreset.id, updates);
     };
+
+    const currentPreview = reasoningPreview?.key === previewKey ? reasoningPreview : null;
+    const resolvedEffort =
+        globals.activeProvider === 'openai' || reasoningEffort === 'auto'
+            ? undefined
+            : currentPreview?.resolved;
+    const showReasoningBudgetWarning =
+        (resolvedEffort === 'high' || resolvedEffort === 'xhigh' || resolvedEffort === 'max') &&
+        activePreset.maxOutputTokens < 8192;
+
+    let activeModelReasoningNote: { text: string; warning?: boolean } | null = null;
+    if (globals.activeProvider === 'openai') {
+        activeModelReasoningNote = { text: 'Inactif avec le fournisseur actuel', warning: true };
+    } else if (reasoningEffort === 'auto') {
+        activeModelReasoningNote = { text: 'Modèle actif : réglage par défaut du modèle' };
+    } else if (currentPreview) {
+        if (currentPreview.info === null) {
+            activeModelReasoningNote = { text: 'Modèle actif : ne gère pas le raisonnement' };
+        } else if (currentPreview.resolved === undefined) {
+            activeModelReasoningNote = {
+                text: 'Modèle actif : ne peut pas désactiver sa réflexion, réglage par défaut du modèle',
+            };
+        } else {
+            const adjusted = currentPreview.resolved !== reasoningEffort ? ' (ajusté)' : '';
+            activeModelReasoningNote = {
+                text: `Modèle actif : ${REASONING_LABELS[currentPreview.resolved]}${adjusted}`,
+            };
+        }
+    }
 
     return (
         <div className="flex flex-col h-full bg-background no-doc-scroll">
@@ -607,8 +686,8 @@ export function PresetEditor() {
                                 Options avancées
                             </summary>
                             <p className="text-sm text-muted-foreground">
-                                Raisonnement : {reasoning ? 'activé' : 'désactivé'} · source :{' '}
-                                {activePreset.enableReasoning !== undefined
+                                Raisonnement : {REASONING_LABELS[reasoningEffort]} · source :{' '}
+                                {activePreset.reasoningEffort !== undefined
                                     ? 'ce preset'
                                     : 'réglage global'}
                                 . Flex : {flex ? 'activé' : 'désactivé'} · source :{' '}
@@ -620,22 +699,50 @@ export function PresetEditor() {
                             <div className="space-y-4">
                                 <Label>Interrupteurs</Label>
 
-                                <div className="flex items-center justify-between p-2 border rounded">
-                                    <div>
+                                <div className="flex items-center justify-between gap-3 p-2 border rounded">
+                                    <div className="min-w-0">
                                         <p className="text-sm font-medium">
-                                            Activer le raisonnement (CoT)
+                                            Niveau de raisonnement
                                         </p>
                                         <p className="text-xs text-muted-foreground">
-                                            Pour les modèles type DeepSeek R1
+                                            Temps de réflexion du modèle avant sa réponse
+                                            (OpenRouter et NanoGPT). Si le modèle n’accepte pas ce
+                                            niveau, le plus proche est utilisé.
+                                            {activeModelReasoningNote && (
+                                                <span
+                                                    className={`block ${
+                                                        activeModelReasoningNote.warning
+                                                            ? 'text-yellow-500'
+                                                            : ''
+                                                    }`}
+                                                >
+                                                    {activeModelReasoningNote.text}
+                                                </span>
+                                            )}
+                                            {showReasoningBudgetWarning && (
+                                                <span className="block text-yellow-500">
+                                                    À ce niveau, la réflexion peut consommer
+                                                    l’essentiel des {activePreset.maxOutputTokens}{' '}
+                                                    tokens de sortie et couper la réponse. Prévoyez
+                                                    au moins 8192 tokens de sortie.
+                                                </span>
+                                            )}
                                         </p>
                                     </div>
-                                    <Button
-                                        size="sm"
-                                        variant={reasoning ? 'default' : 'secondary'}
-                                        onClick={setReasoning}
+                                    <select
+                                        aria-label="Niveau de raisonnement"
+                                        value={reasoningEffort}
+                                        onChange={(e) =>
+                                            setReasoningEffort(e.target.value as ReasoningSetting)
+                                        }
+                                        className="h-8 rounded-md border border-input bg-background px-2 text-sm shrink-0"
                                     >
-                                        {reasoning ? 'On' : 'Off'}
-                                    </Button>
+                                        {REASONING_OPTIONS.map((option) => (
+                                            <option key={option} value={option}>
+                                                {REASONING_LABELS[option]}
+                                            </option>
+                                        ))}
+                                    </select>
                                 </div>
 
                                 <div className="flex items-center justify-between p-2 border rounded">

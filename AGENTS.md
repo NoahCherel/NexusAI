@@ -43,3 +43,4 @@ Validation par lot : ajouter `npm run format:write && npm run format:check && np
 - **DeepSeek** recrache l'outil serveur web dans sa sortie : utiliser le plugin `web` à la place.
 - **API Batch :** respecter l'ordre des clés `endpoint`, `model`, `requests`.
 - **NanoGPT :** le quota compte les tokens d'entrée par semaine ; `/api/v1/models` répond sans valider la clé API.
+- **Niveau de raisonnement :** l’effort choisi dans le preset est ajusté par modèle (`clampReasoningEffort`, d’après les métadonnées des listes de modèles OpenRouter et NanoGPT) ; `none` n’est jamais envoyé à un modèle dont la réflexion est obligatoire, et les appels de fond ne reçoivent pas l’effort du preset.
