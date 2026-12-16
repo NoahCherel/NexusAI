@@ -1,4 +1,5 @@
 // API Preset types for configuring AI generation parameters
+import type { ReasoningSetting } from '@/lib/ai/reasoning-effort';
 
 export interface APIPreset {
     id: string;
@@ -26,7 +27,7 @@ export interface APIPreset {
     assistantPrefill?: string; // Forces start of response
 
     // Toggles & Behavior
-    enableReasoning: boolean;
+    reasoningEffort?: ReasoningSetting;
     useLorebooks: boolean;
     trimIncompleteSentences?: boolean;
     useFlexTier?: boolean;
@@ -97,7 +98,7 @@ export const DEFAULT_PRESETS: Omit<APIPreset, 'id' | 'createdAt'>[] = [
         presencePenalty: 0,
         stoppingStrings: [],
         systemPromptTemplate: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
-        enableReasoning: false,
+        reasoningEffort: 'auto',
         useLorebooks: true,
         useFlexTier: false,
         isDefault: true,
@@ -118,7 +119,7 @@ export const DEFAULT_PRESETS: Omit<APIPreset, 'id' | 'createdAt'>[] = [
         presencePenalty: 0,
         stoppingStrings: [],
         systemPromptTemplate: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
-        enableReasoning: false,
+        reasoningEffort: 'auto',
         useLorebooks: true,
         useFlexTier: false,
         isDefault: true,
@@ -138,7 +139,7 @@ export const DEFAULT_PRESETS: Omit<APIPreset, 'id' | 'createdAt'>[] = [
         presencePenalty: 0.1,
         stoppingStrings: [],
         systemPromptTemplate: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
-        enableReasoning: false,
+        reasoningEffort: 'auto',
         useLorebooks: true,
         useFlexTier: false,
         isDefault: true,
@@ -158,7 +159,7 @@ export const DEFAULT_PRESETS: Omit<APIPreset, 'id' | 'createdAt'>[] = [
         presencePenalty: 0,
         stoppingStrings: [],
         systemPromptTemplate: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
-        enableReasoning: true,
+        reasoningEffort: 'medium',
         useLorebooks: true,
         useFlexTier: false,
         isDefault: true,

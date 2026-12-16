@@ -6,6 +6,11 @@ import { DEFAULT_PRESETS } from '@/types/preset';
 import type { RPEngine } from '@/types/engine';
 import { IMMERSIVE_NEXUS_KEY, getEngineById } from '@/lib/ai/rp-engine';
 import type { Provider } from '@/lib/ai/providers';
+import {
+    legacyReasoningSetting,
+    type ModelReasoningInfo,
+    type ReasoningSetting,
+} from '@/lib/ai/reasoning-effort';
 
 /** Monday of the current week (local time), as YYYY-MM-DD — the weekly-budget anchor. */
 export function currentWeekStart(): string {
@@ -35,6 +40,8 @@ export interface CustomModel {
     modelId: string;
     provider: Provider;
     isFree: boolean;
+    // undefined = list cached before reasoning metadata was stored
+    reasoning?: ModelReasoningInfo | null;
 }
 
 // Default models available out of the box
@@ -74,7 +81,7 @@ interface SettingsState {
     // (GET /api/subscription/v1/models). Empty until a valid NanoGPT key is saved.
     nanogptModels: CustomModel[];
     temperature: number;
-    enableReasoning: boolean;
+    reasoningEffort: ReasoningSetting;
     // OpenRouter flex service tier (service_tier: 'flex'): half price, slower capacity on
     // the same live request. Unrelated to the Batch API, which a `:batch` model selects.
     useFlexTier: boolean;
@@ -145,7 +152,7 @@ interface SettingsState {
     removeCustomModel: (id: string) => void;
     setNanogptModels: (models: CustomModel[]) => void;
     setTemperature: (temp: number) => void;
-    setEnableReasoning: (enabled: boolean) => void;
+    setReasoningEffort: (effort: ReasoningSetting) => void;
     setUseFlexTier: (enabled: boolean) => void;
 
     // Persona Actions
@@ -225,6 +232,23 @@ export function migrateSettings(persisted: unknown, version: number): unknown {
             );
         }
     }
+    if (version < 4) {
+        const migrateReasoning = (obj: Record<string, unknown>) => {
+            if ('enableReasoning' in obj) {
+                obj.reasoningEffort = legacyReasoningSetting(obj.enableReasoning) ?? 'auto';
+                delete obj.enableReasoning;
+            }
+        };
+        migrateReasoning(state);
+        if (Array.isArray(state.presets)) {
+            state.presets = state.presets.map((preset) => {
+                if (!preset || typeof preset !== 'object') return preset;
+                const copy = { ...(preset as Record<string, unknown>) };
+                migrateReasoning(copy);
+                return copy;
+            });
+        }
+    }
     return state;
 }
 
@@ -238,7 +262,7 @@ export const useSettingsStore = create<SettingsState>()(
             customModels: [],
             nanogptModels: [],
             temperature: 0.8,
-            enableReasoning: false,
+            reasoningEffort: 'auto',
             useFlexTier: false,
             personas: [],
             activePersonaId: null,
@@ -293,7 +317,7 @@ export const useSettingsStore = create<SettingsState>()(
             setNanogptModels: (models) => set({ nanogptModels: models }),
 
             setTemperature: (temperature) => set({ temperature }),
-            setEnableReasoning: (enableReasoning) => set({ enableReasoning }),
+            setReasoningEffort: (reasoningEffort) => set({ reasoningEffort }),
             setUseFlexTier: (useFlexTier) => set({ useFlexTier }),
 
             // Persona Actions

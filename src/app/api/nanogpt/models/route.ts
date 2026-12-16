@@ -1,4 +1,5 @@
 ﻿import { NextRequest } from 'next/server';
+import { normalizeNanoGptReasoning } from '@/lib/ai/reasoning-effort';
 
 export const runtime = 'edge';
 
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
                     // Subscription-included models cost nothing extra per call; we surface them in a
                     // dedicated group, so the isFree flag is only used for the icon.
                     isFree: true,
+                    reasoning: normalizeNanoGptReasoning(item),
                 };
             })
             .filter(Boolean);
