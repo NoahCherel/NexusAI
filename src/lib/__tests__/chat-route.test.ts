@@ -186,6 +186,75 @@ describe('POST /api/chat NanoGPT usage reporting', () => {
         expect(createMock.mock.calls[1][0]).not.toHaveProperty('stream_options');
         expect(await res.text()).toBe('Fallback reply.');
     });
+
+    it('sends reasoning_effort on NanoGPT when given and omits it when absent or auto', async () => {
+        createMock.mockResolvedValueOnce(
+            mockStream([{ choices: [{ delta: { content: 'Ok.' } }] }])
+        );
+        await POST(
+            makeRequest({
+                provider: 'nanogpt',
+                model: 'deepseek/deepseek-v4',
+                apiKey: 'nano-test',
+                reasoningEffort: 'high',
+                messages: [{ role: 'user', content: 'Hi' }],
+            })
+        );
+        expect(createMock.mock.calls[0][0]).toHaveProperty('reasoning_effort', 'high');
+
+        createMock.mockResolvedValueOnce(
+            mockStream([{ choices: [{ delta: { content: 'Ok.' } }] }])
+        );
+        await POST(
+            makeRequest({
+                provider: 'nanogpt',
+                model: 'deepseek/deepseek-v4',
+                apiKey: 'nano-test',
+                messages: [{ role: 'user', content: 'Hi' }],
+            })
+        );
+        expect(createMock.mock.calls[1][0]).not.toHaveProperty('reasoning_effort');
+
+        createMock.mockResolvedValueOnce(
+            mockStream([{ choices: [{ delta: { content: 'Ok.' } }] }])
+        );
+        await POST(
+            makeRequest({
+                provider: 'nanogpt',
+                model: 'deepseek/deepseek-v4',
+                apiKey: 'nano-test',
+                reasoningEffort: 'auto',
+                messages: [{ role: 'user', content: 'Hi' }],
+            })
+        );
+        expect(createMock.mock.calls[2][0]).not.toHaveProperty('reasoning_effort');
+    });
+
+    it('keeps reasoning_effort on the NanoGPT retry without stream_options', async () => {
+        const err400 = Object.assign(new Error('stream_options not supported'), { status: 400 });
+        createMock
+            .mockRejectedValueOnce(err400)
+            .mockResolvedValueOnce(
+                mockStream([{ choices: [{ delta: { content: 'Recovered.' } }] }])
+            );
+
+        const res = await POST(
+            makeRequest({
+                provider: 'nanogpt',
+                model: 'deepseek/deepseek-v4',
+                apiKey: 'nano-test',
+                reasoningEffort: 'low',
+                messages: [{ role: 'user', content: 'Test' }],
+            })
+        );
+
+        expect(res.status).toBe(200);
+        expect(createMock).toHaveBeenCalledTimes(2);
+        expect(createMock.mock.calls[0][0]).toHaveProperty('reasoning_effort', 'low');
+        expect(createMock.mock.calls[1][0]).toHaveProperty('reasoning_effort', 'low');
+        expect(createMock.mock.calls[1][0]).not.toHaveProperty('stream_options');
+        expect(await res.text()).toBe('Recovered.');
+    });
 });
 
 describe('POST /api/chat OpenAI body', () => {

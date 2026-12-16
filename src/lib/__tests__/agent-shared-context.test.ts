@@ -68,7 +68,7 @@ const route = {
 const sampler: SamplerParams = {
     temperature: 0.5,
     maxTokens: 256,
-    enableReasoning: false,
+    reasoningEffort: 'auto',
     useFlexTier: false,
 };
 

@@ -43,7 +43,7 @@ const preset = (): APIPreset => ({
     stoppingStrings: ['###'],
     maxContextTokens: 8192,
     maxOutputTokens: 512,
-    enableReasoning: true,
+    reasoningEffort: 'medium',
     useFlexTier: true,
 });
 
@@ -191,7 +191,7 @@ describe('preset parameters reach the agents', () => {
     it('derives one sampler body used by both the visible fetch and the agents', () => {
         const sampler = buildSamplerParams(preset(), {
             temperature: 0.1,
-            enableReasoning: false,
+            reasoningEffort: 'auto',
             useFlexTier: false,
         });
         expect(sampler).toEqual({
@@ -204,7 +204,7 @@ describe('preset parameters reach the agents', () => {
             repetitionPenalty: 1.1,
             minP: 0.05,
             stoppingStrings: ['###'],
-            enableReasoning: true,
+            reasoningEffort: 'medium',
             useFlexTier: true,
         });
     });
@@ -212,11 +212,11 @@ describe('preset parameters reach the agents', () => {
     it('falls back to the global settings when no preset is active', () => {
         const sampler = buildSamplerParams(null, {
             temperature: 0.42,
-            enableReasoning: true,
+            reasoningEffort: 'high',
             useFlexTier: true,
         });
         expect(sampler.temperature).toBe(0.42);
-        expect(sampler.enableReasoning).toBe(true);
+        expect(sampler.reasoningEffort).toBe('high');
         expect(sampler.useFlexTier).toBe(true);
         expect(sampler.maxTokens).toBe(2048);
     });

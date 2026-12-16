@@ -28,7 +28,7 @@ const base: Omit<OpenRouterChatParams, 'mode'> = {
     repetitionPenalty: 1.05,
     minP: 0.03,
     stoppingStrings: ['###'],
-    enableReasoning: true,
+    reasoningEffort: 'medium',
     cachePrefixLength: 2,
 };
 
@@ -80,20 +80,50 @@ describe('buildOpenRouterChatBody', () => {
         ).not.toHaveProperty('service_tier');
     });
 
-    it('picks the reasoning shape by model family', () => {
+    it('forwards the given reasoning effort for any model family and lets disableReasoning win', () => {
         const gemini = buildOpenRouterChatBody({
             ...base,
             model: 'google/gemini-2.5-flash',
+            reasoningEffort: 'low',
             mode: 'batch',
         });
-        expect(gemini.reasoning).toEqual({ enabled: true, max_tokens: 512 });
+        expect(gemini.reasoning).toEqual({ effort: 'low' });
+
         const deepseek = buildOpenRouterChatBody({
             ...base,
             model: 'deepseek/deepseek-r1',
+            reasoningEffort: 'high',
             mode: 'batch',
         });
         expect(deepseek.reasoning).toEqual({ effort: 'high' });
-        const off = buildOpenRouterChatBody({ ...base, disableReasoning: true, mode: 'batch' });
+
+        const none = buildOpenRouterChatBody({
+            ...base,
+            reasoningEffort: 'none',
+            mode: 'batch',
+        });
+        expect(none.reasoning).toEqual({ effort: 'none' });
+
+        const omitted = buildOpenRouterChatBody({
+            ...base,
+            reasoningEffort: undefined,
+            mode: 'batch',
+        });
+        expect(omitted).not.toHaveProperty('reasoning');
+
+        const auto = buildOpenRouterChatBody({
+            ...base,
+            reasoningEffort: 'auto',
+            mode: 'batch',
+        });
+        expect(auto).not.toHaveProperty('reasoning');
+
+        const off = buildOpenRouterChatBody({
+            ...base,
+            reasoningEffort: 'high',
+            disableReasoning: true,
+            mode: 'batch',
+        });
         expect(off.reasoning).toEqual({ enabled: false });
     });
 

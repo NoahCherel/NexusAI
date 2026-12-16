@@ -11,6 +11,7 @@ import {
     parseSettings,
     mergeMissingSettings,
 } from '@/lib/settings-storage';
+import { migrateSettings } from '@/stores/settings-store';
 
 function memoryStorage(): Storage {
     const entries = new Map<string, string>();
@@ -236,5 +237,29 @@ describe('protected settings persistence', () => {
         const restored = mergeMissingSettings(current, backup);
         expect(restored.state).toEqual(authored);
         expect(current.state.personas).toEqual([]);
+    });
+
+    it('migrates v3 enableReasoning on state and presets to reasoningEffort without leaving legacy keys', () => {
+        const v3State = {
+            enableReasoning: true,
+            presets: [
+                { id: 'p-on', name: 'On', enableReasoning: true },
+                { id: 'p-off', name: 'Off', enableReasoning: false },
+                { id: 'p-none', name: 'Inherited' },
+            ],
+        };
+        const migrated = migrateSettings(v3State, 3) as {
+            reasoningEffort?: unknown;
+            enableReasoning?: unknown;
+            presets: Record<string, unknown>[];
+        };
+        expect(migrated.reasoningEffort).toBe('medium');
+        expect('enableReasoning' in migrated).toBe(false);
+        expect(migrated.presets[0]).toEqual({ id: 'p-on', name: 'On', reasoningEffort: 'medium' });
+        expect(migrated.presets[1]).toEqual({ id: 'p-off', name: 'Off', reasoningEffort: 'auto' });
+        expect(migrated.presets[2]).toEqual({ id: 'p-none', name: 'Inherited' });
+        for (const preset of migrated.presets) {
+            expect('enableReasoning' in preset).toBe(false);
+        }
     });
 });
