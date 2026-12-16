@@ -267,6 +267,10 @@ export function PresetEditor() {
     } else if (currentPreview) {
         if (currentPreview.info === null) {
             activeModelReasoningNote = { text: 'Modèle actif : ne gère pas le raisonnement' };
+        } else if (currentPreview.resolved === undefined && currentPreview.info === undefined) {
+            activeModelReasoningNote = {
+                text: 'Modèle actif : informations indisponibles, « Désactivé » laisse le réglage par défaut du modèle',
+            };
         } else if (currentPreview.resolved === undefined) {
             activeModelReasoningNote = {
                 text: 'Modèle actif : ne peut pas désactiver sa réflexion, réglage par défaut du modèle',

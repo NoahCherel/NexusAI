@@ -30,7 +30,10 @@ let catalogPromise: Promise<Map<string, OpenRouterCatalogEntry>> | null = null;
 
 export function getOpenRouterCatalog(): Promise<Map<string, OpenRouterCatalogEntry>> {
     if (!catalogPromise) {
-        catalogPromise = fetch('https://openrouter.ai/api/v1/models')
+        // The reply awaits this lookup: a stalled download must not hold it forever.
+        catalogPromise = fetch('https://openrouter.ai/api/v1/models', {
+            signal: AbortSignal.timeout(10_000),
+        })
             .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
             .then(
                 (json: {
