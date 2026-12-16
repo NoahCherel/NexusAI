@@ -13,42 +13,7 @@
 import { useEffect, useState } from 'react';
 import { Wallet } from 'lucide-react';
 import { useSettingsStore, currentWeekStart } from '@/stores/settings-store';
-
-interface ModelPrice {
-    prompt: number; // USD per token
-    completion: number;
-}
-
-// Session-wide pricing cache (the models list is ~1MB; fetch once).
-let pricingPromise: Promise<Map<string, ModelPrice>> | null = null;
-
-function getPricing(): Promise<Map<string, ModelPrice>> {
-    if (!pricingPromise) {
-        pricingPromise = fetch('https://openrouter.ai/api/v1/models')
-            .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
-            .then(
-                (json: {
-                    data?: { id: string; pricing?: { prompt?: string; completion?: string } }[];
-                }) => {
-                    const map = new Map<string, ModelPrice>();
-                    for (const m of json.data ?? []) {
-                        const prompt = Number(m.pricing?.prompt ?? NaN);
-                        const completion = Number(m.pricing?.completion ?? NaN);
-                        if (Number.isFinite(prompt) && Number.isFinite(completion)) {
-                            map.set(m.id, { prompt, completion });
-                        }
-                    }
-                    return map;
-                }
-            )
-            .catch((err) => {
-                console.warn('[Budget] OpenRouter pricing fetch failed:', err);
-                pricingPromise = null; // allow a later retry
-                return new Map<string, ModelPrice>();
-            });
-    }
-    return pricingPromise;
-}
+import { getOpenRouterCatalog, type ModelPrice } from '@/lib/ai/model-catalog';
 
 function formatTokens(n: number): string {
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)} M`;
@@ -70,9 +35,9 @@ export function OpenRouterBudgetBadge() {
     useEffect(() => {
         if (!enabled) return;
         let cancelled = false;
-        getPricing().then((map) => {
+        getOpenRouterCatalog().then((map) => {
             if (!cancelled)
-                setPricing({ modelId: activeModel, price: map.get(activeModel) ?? null });
+                setPricing({ modelId: activeModel, price: map.get(activeModel)?.price ?? null });
         });
         return () => {
             cancelled = true;
