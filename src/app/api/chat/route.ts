@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
             // Number of leading messages forming the cache-stable prefix (system + history).
             // Used to place explicit cache_control breakpoints for Claude models.
             cachePrefixLength,
+            reasoningEffort,
         } = params;
 
         if (!apiKey) {
@@ -134,6 +135,9 @@ export async function POST(req: NextRequest) {
                 presence_penalty: presencePenalty,
                 stop: stoppingStrings,
                 stream_options: { include_usage: true },
+                ...(reasoningEffort && reasoningEffort !== 'auto'
+                    ? { reasoning_effort: reasoningEffort }
+                    : {}),
             };
         } else {
             throw new Error('Invalid provider');

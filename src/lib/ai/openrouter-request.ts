@@ -4,8 +4,13 @@
  * - `batch`: one request inside a `POST /api/beta/batches` envelope (no stream, no
  *   stream_options — the batch reports usage at its own level).
  *
+ * Reasoning effort is already resolved per model by the client (`resolveReasoningEffort`)
+ * and forwarded verbatim as `reasoning: { effort }`, unless `disableReasoning` overrides it.
+ *
  * Edge-safe and store-free: imported by the API routes and by the unit tests.
  */
+
+import type { ReasoningSetting } from '@/lib/ai/reasoning-effort';
 
 export type OpenRouterRequestBody = Record<string, unknown>;
 
@@ -35,7 +40,8 @@ export interface OpenRouterChatParams {
     stoppingStrings?: string[];
     systemPrompt?: string;
     userPersona?: UserPersonaParam;
-    enableReasoning?: boolean;
+    /** Reasoning effort resolved by the client (`'auto'` or undefined = omit). */
+    reasoningEffort?: ReasoningSetting;
     disableReasoning?: boolean;
     /** OpenRouter flex tier: cheaper, slower capacity on the same live request. */
     useFlexTier?: boolean;
@@ -68,33 +74,6 @@ export function withSystemMessage(
     const system = buildSystemMessage(systemPrompt, userPersona);
     if (system) full.unshift({ role: 'system', content: system });
     return full;
-}
-
-/** OpenRouter's `reasoning` object for a model family. Mirrors the OpenRouter docs. */
-export function buildReasoningConfig(
-    modelId: string,
-    maxTokens: number | undefined
-): Record<string, unknown> {
-    const lower = modelId.toLowerCase();
-    const isGeminiModel = lower.includes('gemini');
-    const isDeepSeekModel = lower.includes('deepseek');
-    const isAnthropicModel = lower.includes('claude') || lower.includes('anthropic');
-    const isOpenAIReasoning = lower.includes('o1') || lower.includes('o3');
-
-    if (isGeminiModel) {
-        // Gemini thinking models support max_tokens
-        return {
-            enabled: true,
-            max_tokens: Math.min(maxTokens ? Math.floor(maxTokens * 0.5) : 4096, 8192),
-        };
-    }
-    if (isDeepSeekModel) return { effort: 'high' }; // DeepSeek R1 uses effort
-    if (isAnthropicModel) {
-        // Anthropic models use max_tokens
-        return { max_tokens: Math.min(maxTokens ? Math.floor(maxTokens * 0.5) : 4096, 8000) };
-    }
-    if (isOpenAIReasoning) return { effort: 'high' }; // OpenAI o-series uses effort
-    return { effort: 'medium' }; // Default: enable with medium effort
 }
 
 export function isClaudeModelId(modelId: string): boolean {
@@ -176,7 +155,7 @@ export function buildOpenRouterChatBody(params: OpenRouterChatParams): OpenRoute
         repetitionPenalty,
         minP,
         stoppingStrings,
-        enableReasoning,
+        reasoningEffort,
         disableReasoning,
         useFlexTier,
         webSearch,
@@ -220,8 +199,8 @@ export function buildOpenRouterChatBody(params: OpenRouterChatParams): OpenRoute
         // Structured/extraction calls (e.g. canon retrieval): turn thinking off so
         // reasoning tokens don't eat the output budget and truncate the JSON.
         body.reasoning = { enabled: false };
-    } else if (enableReasoning) {
-        body.reasoning = buildReasoningConfig(model, maxTokens);
+    } else if (reasoningEffort && reasoningEffort !== 'auto') {
+        body.reasoning = { effort: reasoningEffort };
     }
 
     if (mode === 'stream') {

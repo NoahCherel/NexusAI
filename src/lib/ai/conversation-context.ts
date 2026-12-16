@@ -36,6 +36,7 @@ import {
     buildConversationPayload,
     type BuildConversationPayloadResult,
 } from '@/lib/ai/payload-builder';
+import type { ReasoningSetting } from '@/lib/ai/reasoning-effort';
 
 export interface RetrievalStack {
     canonOptions: CanonPromptOptions;
@@ -173,13 +174,13 @@ export interface SamplerParams {
     repetitionPenalty?: number;
     minP?: number;
     stoppingStrings?: string[];
-    enableReasoning: boolean;
+    reasoningEffort: ReasoningSetting;
     useFlexTier: boolean;
 }
 
 export function buildSamplerParams(
     preset: APIPreset | null,
-    settings: { temperature: number; enableReasoning: boolean; useFlexTier: boolean }
+    settings: { temperature: number; reasoningEffort: ReasoningSetting; useFlexTier: boolean }
 ): SamplerParams {
     return {
         temperature: preset?.temperature ?? settings.temperature,
@@ -191,7 +192,7 @@ export function buildSamplerParams(
         repetitionPenalty: preset?.repetitionPenalty,
         minP: preset?.minP,
         stoppingStrings: preset?.stoppingStrings,
-        enableReasoning: preset?.enableReasoning ?? settings.enableReasoning,
+        reasoningEffort: preset?.reasoningEffort ?? settings.reasoningEffort,
         useFlexTier: preset?.useFlexTier ?? settings.useFlexTier,
     };
 }

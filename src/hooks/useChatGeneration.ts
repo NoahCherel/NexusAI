@@ -52,6 +52,7 @@ import {
     withSpeakerPrefixes,
     type RetrievalStack,
 } from '@/lib/ai/conversation-context';
+import { resolveReasoningEffort } from '@/lib/ai/model-catalog';
 
 /** Decrypted key of the ACTIVE provider (null while loading or when none is stored). */
 export function useActiveApiKey(): string | null {
@@ -126,7 +127,7 @@ export function useChatGeneration({
         activeModel,
         temperature,
         personas,
-        enableReasoning,
+        reasoningEffort,
         useFlexTier,
         getActivePreset,
         getActiveEngine,
@@ -380,7 +381,7 @@ export function useChatGeneration({
             // change reaches the Director and the reflections too.
             const sampler = buildSamplerParams(activePreset, {
                 temperature,
-                enableReasoning,
+                reasoningEffort,
                 useFlexTier,
             });
             // ONE request body for both transports (live stream / OpenRouter Batch), so the
@@ -391,6 +392,11 @@ export function useChatGeneration({
                 model: activeModel,
                 apiKey: currentApiKey,
                 ...sampler,
+                reasoningEffort: await resolveReasoningEffort(
+                    activeProvider,
+                    activeModel,
+                    sampler.reasoningEffort
+                ),
                 // System prompt is now in messages[0]
                 systemInstruction: undefined,
                 // Cache-stable prefix boundary (system + history) for Claude cache_control.
@@ -1059,7 +1065,11 @@ export function useChatGeneration({
                 repetitionPenalty: activePreset?.repetitionPenalty,
                 minP: activePreset?.minP,
                 stoppingStrings: activePreset?.stoppingStrings,
-                enableReasoning: activePreset?.enableReasoning ?? enableReasoning,
+                reasoningEffort: await resolveReasoningEffort(
+                    activeProvider,
+                    activeModel,
+                    activePreset?.reasoningEffort ?? reasoningEffort
+                ),
                 useFlexTier: activePreset?.useFlexTier ?? useFlexTier,
             };
 

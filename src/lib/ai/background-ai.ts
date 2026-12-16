@@ -335,7 +335,7 @@ async function tryModelChain(params: ChainAttemptParams): Promise<BackgroundAIRe
                                 repetitionPenalty: sampler?.repetitionPenalty,
                                 minP: sampler?.minP,
                                 stoppingStrings: sampler?.stoppingStrings,
-                                enableReasoning: sampler?.enableReasoning,
+                                // Preset reasoning effort applies to the visible reply only.
                                 billingScope:
                                     provider === 'nanogpt'
                                         ? (billingScope ?? 'subscription')
