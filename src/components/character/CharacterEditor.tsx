@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Save, User, FileText, MessageSquare, Tags, Sparkles, Folder } from 'lucide-react';
 import { useCharacterStore } from '@/stores/character-store';
 import { populateCanonRoster } from '@/lib/ai/director';
-import { listFolders } from '@/lib/character-folders';
+import { listFolders, resolveFolderName } from '@/lib/character-folders';
 import { isFormDirty } from '@/lib/form-dirty';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { notifyError } from '@/components/ui/api-notification';
@@ -78,7 +78,8 @@ function formDataFromCharacter(character?: CharacterCard | null): CharacterFormD
 export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorProps) {
     const { addCharacter, updateCharacter, characters } = useCharacterStore();
     const isEditing = !!character;
-    const existingFolders = listFolders(characters);
+    // Without this card: correcting the capitals of its own folder must be possible.
+    const existingFolders = listFolders(characters.filter((c) => c.id !== character?.id));
 
     const [formData, setFormData] = useState<CharacterFormData>(() =>
         formDataFromCharacter(character)
@@ -123,7 +124,7 @@ export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorP
                 .filter((t) => t.length > 0);
 
             const workNow = formData.work.trim();
-            const folderNow = formData.folder.trim() || undefined;
+            const folderNow = resolveFolderName(formData.folder, existingFolders);
             const workChanged = isEditing ? workNow !== (character?.work || '') : !!workNow;
             let savedCard: CharacterCard;
 
@@ -288,7 +289,7 @@ export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorP
                                     onChange={(e) =>
                                         setFormData((prev) => ({ ...prev, folder: e.target.value }))
                                     }
-                                    placeholder="Regroupe les variantes (ex. 'Goku') dans un widget ouvrable"
+                                    placeholder="ex. : École de magie"
                                     className="bg-background/50"
                                 />
                                 {existingFolders.length > 0 && (

@@ -1,13 +1,23 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { MoreVertical, Trash2, Edit, Download, Clock, GripVertical, Archive } from 'lucide-react';
+import {
+    MoreVertical,
+    Trash2,
+    Edit,
+    Download,
+    Clock,
+    GripVertical,
+    Archive,
+    FolderInput,
+} from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { CharacterCard as CharacterCardType } from '@/types';
@@ -22,6 +32,7 @@ interface CharacterCardProps {
     onNewDiscussion?: () => void;
     onEdit?: () => void;
     onDelete?: () => void;
+    onMove?: () => void;
     onExport?: () => void;
     onExportBackstage?: () => void;
     onDragHandlePointerDown?: (
@@ -40,6 +51,7 @@ export function CharacterCard({
     onEdit,
     onNewDiscussion,
     onDelete,
+    onMove,
     onExport,
     onExportBackstage,
     onDragHandlePointerDown,
@@ -171,7 +183,7 @@ export function CharacterCard({
                     {onDragHandlePointerDown && (
                         <button
                             type="button"
-                            className="flex h-7 w-7 touch-none items-center justify-center rounded-md text-muted-foreground opacity-100 transition-opacity hover:bg-muted/60 hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
+                            className="max-sm:hidden flex h-7 w-7 touch-none items-center justify-center rounded-md text-muted-foreground opacity-100 transition-opacity hover:bg-muted/60 hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
                             title="Glisser vers un dossier"
                             onPointerDown={(e) => onDragHandlePointerDown(character, e)}
                             onClick={(e) => e.stopPropagation()}
@@ -184,12 +196,13 @@ export function CharacterCard({
                             <Button
                                 variant="ghost"
                                 size="icon"
+                                aria-label={`Actions pour ${character.displayName || character.name}`}
                                 className="h-7 w-7 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
                             >
                                 <MoreVertical className="h-3.5 w-3.5" />
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-40">
+                        <DropdownMenuContent align="end" className="w-60">
                             {onNewDiscussion && (
                                 <DropdownMenuItem
                                     onClick={(e) => {
@@ -211,16 +224,17 @@ export function CharacterCard({
                                     Modifier
                                 </DropdownMenuItem>
                             )}
-                            <DropdownMenuItem
-                                className="text-destructive focus:text-destructive"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    onDelete?.();
-                                }}
-                            >
-                                <Trash2 className="h-4 w-4 mr-2" />
-                                Supprimer
-                            </DropdownMenuItem>
+                            {onMove && (
+                                <DropdownMenuItem
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onMove();
+                                    }}
+                                >
+                                    <FolderInput className="h-4 w-4 mr-2" />
+                                    Déplacer vers un dossier…
+                                </DropdownMenuItem>
+                            )}
                             {onExport && (
                                 <DropdownMenuItem
                                     onClick={(e) => {
@@ -243,6 +257,17 @@ export function CharacterCard({
                                     Sauvegarde avec Coulisses
                                 </DropdownMenuItem>
                             )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                variant="destructive"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDelete?.();
+                                }}
+                            >
+                                <Trash2 className="h-4 w-4 mr-2" />
+                                Supprimer
+                            </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>

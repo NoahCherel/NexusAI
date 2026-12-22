@@ -25,6 +25,7 @@ interface CharacterFolderProps {
     onNewDiscussion?: (character: CharacterWithMemory) => void;
     onEdit: (character: CharacterWithMemory) => void;
     onDelete: (id: string) => void;
+    onMove?: (character: CharacterWithMemory) => void;
     onExport?: (character: CharacterWithMemory) => void;
     onExportBackstage?: (character: CharacterWithMemory) => void;
     onCharacterDragStart?: (
@@ -79,6 +80,7 @@ export function CharacterFolder({
     onEdit,
     onNewDiscussion,
     onDelete,
+    onMove,
     onExport,
     onExportBackstage,
     onCharacterDragStart,
@@ -181,8 +183,8 @@ export function CharacterFolder({
                             {name}
                         </h3>
                     </div>
-                    <p className="mt-1 text-[10px] text-muted-foreground/70">
-                        {members.length} {members.length > 1 ? 'variantes' : 'variante'}
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                        {members.length} {members.length > 1 ? 'personnages' : 'personnage'}
                     </p>
                 </div>
 
@@ -211,6 +213,7 @@ export function CharacterFolder({
                                     onEdit={() => onEdit(m)}
                                     onNewDiscussion={() => onNewDiscussion?.(m)}
                                     onDelete={() => onDelete(m.id)}
+                                    onMove={onMove ? () => onMove(m) : undefined}
                                     onExport={onExport ? () => onExport(m) : undefined}
                                     onExportBackstage={
                                         onExportBackstage ? () => onExportBackstage(m) : undefined

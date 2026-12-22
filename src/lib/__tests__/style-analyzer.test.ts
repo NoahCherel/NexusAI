@@ -31,9 +31,11 @@ describe('parseRepeatedPhrases', () => {
         expect(parseRepeatedPhrases(raw)).toEqual(['one', 'two', 'three', 'four', 'five']);
     });
 
-    it('returns [] on non-array or garbage', () => {
-        expect(parseRepeatedPhrases('not json at all')).toEqual([]);
-        expect(parseRepeatedPhrases('{"a":1}')).toEqual([]);
+    it('tells an unreadable reply from an empty list', () => {
+        expect(parseRepeatedPhrases('not json at all')).toBeNull();
+        expect(parseRepeatedPhrases('{"a":1}')).toBeNull();
+        expect(parseRepeatedPhrases('["cut off')).toBeNull();
+        expect(parseRepeatedPhrases('[]')).toEqual([]);
     });
 });
 
@@ -79,6 +81,11 @@ describe('buildLearnedBanBlock', () => {
 describe('extractRepeatedPhrases', () => {
     beforeEach(() => {
         vi.mocked(backgroundAICall).mockReset();
+    });
+
+    it('returns null when the model did not answer', async () => {
+        vi.mocked(backgroundAICall).mockResolvedValue(null);
+        expect(await extractRepeatedPhrases(['Une réponse.'])).toBeNull();
     });
 
     it('extractRepeatedPhrases calls backgroundAICall with only a NanoGPT key', async () => {

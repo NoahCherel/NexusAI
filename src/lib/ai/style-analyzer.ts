@@ -40,34 +40,37 @@ export function isAnalysisStale(started: AnalysisRunKey, current: AnalysisRunKey
 
 /**
  * Parse the model's reply into a clean list of <=5 short rules. Tolerant of code fences,
- * <think> leakage, and prose around the JSON array. Exported for testing.
+ * <think> leakage, and prose around the JSON array. `null` = no readable list, which is not
+ * the same as an empty one (« nothing to report »). Exported for testing.
  */
-export function parseRepeatedPhrases(raw: string): string[] {
+export function parseRepeatedPhrases(raw: string): string[] | null {
     const clean = raw
         .replace(/<think>[\s\S]*?<\/think>/gi, '')
         .replace(/```json\n?/gi, '')
         .replace(/```\n?/g, '');
     const first = clean.indexOf('[');
     const last = clean.lastIndexOf(']');
-    if (first === -1 || last === -1 || last < first) return [];
+    if (first === -1 || last === -1 || last < first) return null;
     try {
         const parsed = JSON.parse(clean.substring(first, last + 1));
-        if (!Array.isArray(parsed)) return [];
+        if (!Array.isArray(parsed)) return null;
         return parsed
             .filter((x): x is string => typeof x === 'string')
             .map((x) => x.trim())
             .filter((x) => x.length > 2)
             .slice(0, 5);
     } catch {
-        return [];
+        return null;
     }
 }
 
 /**
  * Audit recent assistant replies and return up to 5 generalised anti-repetition rules.
- * Returns [] on no input or model failure (caller handles gracefully).
+ * Returns [] when nothing stands out, `null` when the model failed or was unreadable.
  */
-export async function extractRepeatedPhrases(assistantMessages: string[]): Promise<string[]> {
+export async function extractRepeatedPhrases(
+    assistantMessages: string[]
+): Promise<string[] | null> {
     const recent = assistantMessages
         .map((m) => m.trim())
         .filter(Boolean)
@@ -89,6 +92,6 @@ Example: ["stop opening replies by describing the weather", "avoid 'a shiver ran
         maxTokens: 500,
         disableReasoning: true,
     });
-    if (!result) return [];
+    if (!result) return null;
     return parseRepeatedPhrases(result.content);
 }

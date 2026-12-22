@@ -26,6 +26,17 @@ export function listFolders(characters: CharacterWithMemory[]): string[] {
 }
 
 /**
+ * The folder a typed name refers to: an existing one whatever the capitals, else a new one.
+ * Two folders « école » and « École » side by side are never what the user meant.
+ */
+export function resolveFolderName(name: string, existing: string[]): string | undefined {
+    const trimmed = name.trim();
+    if (!trimmed) return undefined;
+    const wanted = trimmed.toLocaleLowerCase('fr');
+    return existing.find((f) => f.toLocaleLowerCase('fr') === wanted) ?? trimmed;
+}
+
+/**
  * Group a (pre-filtered) list of characters by their `folder` field, then sort both the
  * top-level entries and the members inside each folder according to `sort`.
  *

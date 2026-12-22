@@ -32,6 +32,8 @@ import {
     DialogFooter,
 } from '@/components/ui/dialog';
 import { loadRagDataByConversation } from '@/lib/rag-data-loader';
+import { conversationLabel } from '@/lib/conversation-label';
+import { SummaryList } from '@/components/chat/SummaryList';
 import { describeSummaryDelete } from '@/lib/summary-delete-copy';
 import type { MemorySummary } from '@/types/rag';
 import { getConversationPersona } from '@/hooks/useConversationPersona';
@@ -74,15 +76,13 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
     const [confirmReindex, setConfirmReindex] = useState(false);
     const [reindexProgress, setReindexProgress] = useState('');
     const [summarySearchTerm, setSummarySearchTerm] = useState('');
-    const [editingSummaryId, setEditingSummaryId] = useState<string | null>(null);
-    const [summaryEditValue, setSummaryEditValue] = useState('');
     const [regeneratingSummaryId, setRegeneratingSummaryId] = useState<string | null>(null);
-    const [expandedSummaryIds, setExpandedSummaryIds] = useState<Set<string>>(new Set());
     const [pendingDeleteSummary, setPendingDeleteSummary] = useState<MemorySummary | null>(null);
 
     // Style Guard state
     const [styleSuggestions, setStyleSuggestions] = useState<string[]>([]);
     const [isAnalyzingStyle, setIsAnalyzingStyle] = useState(false);
+    const [styleNotice, setStyleNotice] = useState('');
     const [newBanRule, setNewBanRule] = useState('');
     // Monotonic token: any newer analysis OR any conversation/branch-tip change bumps it,
     // invalidating in-flight results (covers swiping away and back to the same tip).
@@ -107,9 +107,8 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
     }, [activeConversationId]);
 
     useEffect(() => {
-        if (isOpen && activeTab === 'summaries') {
-            loadRagData();
-        }
+        // On opening too: the section menu shows how many summaries there are.
+        if (isOpen) void loadRagData();
     }, [isOpen, activeTab, loadRagData]);
 
     // The active branch's ban list (snapshot on the branch tip, falling back to the
@@ -135,6 +134,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
     useEffect(() => {
         analysisRunIdRef.current += 1;
         setStyleSuggestions([]);
+        setStyleNotice('');
         setIsAnalyzingStyle(false);
         setNewBanRule('');
     }, [activeConversationId, activeBranchTipId]);
@@ -162,11 +162,18 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
             conversationId: activeConversationId,
             branchTipId: activeBranchTipId,
         };
+        const assistantText = getActiveBranchMessages(started.conversationId)
+            .filter((m) => m.role === 'assistant' && m.content.trim())
+            .map((m) => m.content);
+        setStyleSuggestions([]);
+        if (assistantText.length === 0) {
+            setStyleNotice('Pas encore de réponse de l’IA à analyser.');
+            return;
+        }
+        const failed = 'Analyse impossible : le modèle de fond n’a pas répondu. Réessayez.';
+        setStyleNotice('');
         setIsAnalyzingStyle(true);
         try {
-            const assistantText = getActiveBranchMessages(started.conversationId)
-                .filter((m) => m.role === 'assistant')
-                .map((m) => m.content);
             const rules = await extractRepeatedPhrases(assistantText);
 
             const store = useChatStore.getState();
@@ -182,9 +189,19 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
             const existing = new Set(
                 store.getActiveBranchBanList(started.conversationId).map((b) => b.toLowerCase())
             );
-            setStyleSuggestions(rules.filter((r) => !existing.has(r.toLowerCase())));
+            if (!rules) {
+                setStyleNotice(failed);
+                return;
+            }
+            const fresh = rules.filter((r) => !existing.has(r.toLowerCase()));
+            setStyleSuggestions(fresh);
+            if (rules.length === 0)
+                setStyleNotice('Aucune répétition nette dans les dernières réponses de l’IA.');
+            else if (fresh.length === 0)
+                setStyleNotice('Ces répétitions sont déjà dans vos règles.');
         } catch (err) {
             console.error('[Style] Analysis failed:', err);
+            if (analysisRunIdRef.current === started.runId) setStyleNotice(failed);
         } finally {
             // Only this run owns the spinner; if it was superseded, the newer run (or the
             // reset effect) controls it.
@@ -285,24 +302,23 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
      * update path. The `isManuallyEdited` flag is what keeps a full re-index from silently
      * throwing the edit away without warning.
      */
-    const handleSaveSummaryEdit = async (summaryId: string) => {
+    const handleSaveSummaryEdit = async (summaryId: string, content: string) => {
         const target = summaries.find((s) => s.id === summaryId);
-        if (!target || !summaryEditValue.trim()) return;
+        if (!target || !content.trim()) return false;
         const updated: MemorySummary = {
             ...target,
-            content: summaryEditValue.trim(),
+            content: content.trim(),
             isManuallyEdited: true,
-            // eslint-disable-next-line react-hooks/purity -- click handler, not render
             editedAt: Date.now(),
         };
         try {
             const { saveSummary } = await import('@/lib/db');
             await saveSummary(updated);
             setSummaries((prev) => prev.map((s) => (s.id === summaryId ? updated : s)));
-            setEditingSummaryId(null);
-            setSummaryEditValue('');
+            return true;
         } catch (err) {
-            console.error('[MemoryPanel] Failed to save summary:', err);
+            notifyWriteError(err);
+            return false;
         }
     };
 
@@ -467,20 +483,6 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
 
     if (!isOpen) return null;
 
-    const getLevelLabel = (level: number) => {
-        const labels = ['Fragment (L0)', 'Section (L1)', 'Arc (L2)'];
-        return labels[level] || `Niveau ${level}`;
-    };
-
-    const getLevelColor = (level: number) => {
-        const colors = [
-            'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-            'text-blue-400 bg-blue-500/10 border-blue-500/20',
-            'text-purple-400 bg-purple-500/10 border-purple-500/20',
-        ];
-        return colors[level] || 'text-muted-foreground bg-muted/20 border-border/20';
-    };
-
     const manuallyEditedCount = summaries.filter((s) => s.isManuallyEdited).length;
 
     const tabs: { key: TabType; label: string; icon: typeof Brain; count?: number }[] = [
@@ -506,8 +508,10 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                                     Mémoire & Connaissances
                                 </h2>
                                 <p className="text-xs text-muted-foreground truncate">
-                                    {conversation?.title || character.name} — mémoire de la
-                                    conversation
+                                    {conversation
+                                        ? conversationLabel(conversation)
+                                        : character.name}{' '}
+                                    — mémoire de la conversation
                                 </p>
                             </div>
                         </div>
@@ -532,7 +536,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                         >
                             {tabs.map((tab) => (
                                 <option key={tab.key} value={tab.key}>
-                                    {tab.label}
+                                    {tab.count ? `${tab.label} (${tab.count})` : tab.label}
                                 </option>
                             ))}
                         </select>
@@ -749,11 +753,23 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                                 scratchpad is neither injected nor re-emitted. Make it read-only
                                 and say so instead of accepting edits into the void. */}
                                 {!scratchpadEnabled && (
-                                    <p className="text-xs text-amber-500/90 leading-relaxed">
-                                        Le Scratchpad est désactivé (Réglages → Fonctions IA) : ce
-                                        contenu n&apos;est ni injecté ni mis à jour tant qu&apos;il
-                                        est éteint.
-                                    </p>
+                                    <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+                                        <p className="text-sm leading-relaxed">
+                                            Le scratchpad est désactivé (Réglages → Mémoire et
+                                            scènes) : l&apos;IA ne lit pas ce texte et ne le met pas
+                                            à jour.
+                                        </p>
+                                        <Button
+                                            size="sm"
+                                            onClick={() =>
+                                                useSettingsStore
+                                                    .getState()
+                                                    .setEnableScratchpad(true)
+                                            }
+                                        >
+                                            L&apos;activer
+                                        </Button>
+                                    </div>
                                 )}
                                 <p className="text-xs text-muted-foreground leading-relaxed">
                                     C&apos;est la mémoire de travail interne de l&apos;IA issue du
@@ -807,8 +823,13 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                                     ) : (
                                         <Sparkles className="w-3.5 h-3.5" />
                                     )}
-                                    Analyser mon style
+                                    {isAnalyzingStyle ? 'Analyse…' : 'Analyser le style de l’IA'}
                                 </Button>
+                                {styleNotice && (
+                                    <p role="status" className="text-sm text-muted-foreground">
+                                        {styleNotice}
+                                    </p>
+                                )}
 
                                 {styleSuggestions.length > 0 && (
                                     <div className="space-y-2">
@@ -958,218 +979,14 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                                                 </p>
                                             </div>
                                         ) : (
-                                            summaries
-                                                .filter((summary) => {
-                                                    if (!summarySearchTerm.trim()) return true;
-                                                    const term = summarySearchTerm.toLowerCase();
-                                                    return (
-                                                        summary.content
-                                                            .toLowerCase()
-                                                            .includes(term) ||
-                                                        summary.keyFacts.some((kf) =>
-                                                            kf.toLowerCase().includes(term)
-                                                        )
-                                                    );
-                                                })
-                                                .sort(
-                                                    (a, b) =>
-                                                        b.level - a.level ||
-                                                        b.createdAt - a.createdAt
-                                                )
-                                                .map((summary) => (
-                                                    <div
-                                                        key={summary.id}
-                                                        className="p-3 rounded-lg bg-muted/30 border border-border/30 group transition-all space-y-1.5"
-                                                    >
-                                                        <div className="flex items-center gap-2 flex-wrap">
-                                                            <span
-                                                                className={cn(
-                                                                    'text-[9px] font-bold px-1.5 py-0.5 rounded border',
-                                                                    getLevelColor(summary.level)
-                                                                )}
-                                                            >
-                                                                {getLevelLabel(summary.level)}
-                                                            </span>
-                                                            {/* Ranges are stored 0-based with an
-                                                            exclusive end; showing them raw read
-                                                            as "msgs 0–10" for the first ten. */}
-                                                            <span className="text-[9px] text-muted-foreground">
-                                                                messages{' '}
-                                                                {summary.messageRange[0] + 1} à{' '}
-                                                                {summary.messageRange[1]}
-                                                            </span>
-                                                            {summary.isManuallyEdited && (
-                                                                <span className="text-[9px] px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-400">
-                                                                    modifié à la main
-                                                                </span>
-                                                            )}
-                                                        </div>
-
-                                                        {editingSummaryId === summary.id ? (
-                                                            <div className="space-y-2">
-                                                                <Textarea
-                                                                    value={summaryEditValue}
-                                                                    onChange={(e) =>
-                                                                        setSummaryEditValue(
-                                                                            e.target.value
-                                                                        )
-                                                                    }
-                                                                    className="text-xs min-h-[140px]"
-                                                                    autoFocus
-                                                                />
-                                                                <div className="flex gap-2">
-                                                                    <Button
-                                                                        size="sm"
-                                                                        variant="ghost"
-                                                                        className="flex-1 h-7 text-xs"
-                                                                        onClick={() => {
-                                                                            setEditingSummaryId(
-                                                                                null
-                                                                            );
-                                                                            setSummaryEditValue('');
-                                                                        }}
-                                                                    >
-                                                                        Annuler
-                                                                    </Button>
-                                                                    <Button
-                                                                        size="sm"
-                                                                        className="flex-1 h-7 text-xs"
-                                                                        onClick={() =>
-                                                                            handleSaveSummaryEdit(
-                                                                                summary.id
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        Enregistrer
-                                                                    </Button>
-                                                                </div>
-                                                            </div>
-                                                        ) : (
-                                                            <>
-                                                                <p className="text-xs leading-relaxed whitespace-pre-wrap">
-                                                                    {summary.content}
-                                                                </p>
-
-                                                                {summary.keyFacts.length > 0 && (
-                                                                    <button
-                                                                        onClick={() =>
-                                                                            setExpandedSummaryIds(
-                                                                                (prev) => {
-                                                                                    const next =
-                                                                                        new Set(
-                                                                                            prev
-                                                                                        );
-                                                                                    if (
-                                                                                        next.has(
-                                                                                            summary.id
-                                                                                        )
-                                                                                    )
-                                                                                        next.delete(
-                                                                                            summary.id
-                                                                                        );
-                                                                                    else
-                                                                                        next.add(
-                                                                                            summary.id
-                                                                                        );
-                                                                                    return next;
-                                                                                }
-                                                                            )
-                                                                        }
-                                                                        className="text-[10px] text-muted-foreground hover:text-foreground"
-                                                                    >
-                                                                        {expandedSummaryIds.has(
-                                                                            summary.id
-                                                                        )
-                                                                            ? '▾ '
-                                                                            : '▸ '}
-                                                                        {summary.keyFacts.length}{' '}
-                                                                        fait
-                                                                        {summary.keyFacts.length > 1
-                                                                            ? 's'
-                                                                            : ''}{' '}
-                                                                        clé
-                                                                        {summary.keyFacts.length > 1
-                                                                            ? 's'
-                                                                            : ''}
-                                                                    </button>
-                                                                )}
-                                                                {expandedSummaryIds.has(
-                                                                    summary.id
-                                                                ) && (
-                                                                    <ul className="text-[10px] text-muted-foreground space-y-0.5 pl-3">
-                                                                        {summary.keyFacts.map(
-                                                                            (kf, i) => (
-                                                                                <li key={i}>
-                                                                                    • {kf}
-                                                                                </li>
-                                                                            )
-                                                                        )}
-                                                                    </ul>
-                                                                )}
-
-                                                                <div className="flex items-center gap-1 pt-0.5">
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="icon"
-                                                                        className="h-6 w-6 opacity-60 hover:opacity-100"
-                                                                        title="Modifier ce résumé"
-                                                                        onClick={() => {
-                                                                            setEditingSummaryId(
-                                                                                summary.id
-                                                                            );
-                                                                            setSummaryEditValue(
-                                                                                summary.content
-                                                                            );
-                                                                        }}
-                                                                    >
-                                                                        <Edit2 className="w-3 h-3" />
-                                                                    </Button>
-                                                                    {/* L0 fragments are built from
-                                                                    raw messages, not from child
-                                                                    summaries — nothing to
-                                                                    regenerate them from here. */}
-                                                                    {summary.level > 0 && (
-                                                                        <Button
-                                                                            variant="ghost"
-                                                                            size="icon"
-                                                                            className="h-6 w-6 opacity-60 hover:opacity-100"
-                                                                            title="Régénérer depuis les résumés enfants"
-                                                                            disabled={
-                                                                                regeneratingSummaryId !==
-                                                                                null
-                                                                            }
-                                                                            onClick={() =>
-                                                                                handleRegenerateSummary(
-                                                                                    summary
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            {regeneratingSummaryId ===
-                                                                            summary.id ? (
-                                                                                <Loader2 className="w-3 h-3 animate-spin" />
-                                                                            ) : (
-                                                                                <Sparkles className="w-3 h-3" />
-                                                                            )}
-                                                                        </Button>
-                                                                    )}
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="icon"
-                                                                        className="h-6 w-6 ml-auto opacity-60 hover:opacity-100 hover:bg-destructive/10"
-                                                                        title="Supprimer"
-                                                                        onClick={() =>
-                                                                            setPendingDeleteSummary(
-                                                                                summary
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        <Trash2 className="w-3 h-3 text-destructive" />
-                                                                    </Button>
-                                                                </div>
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                ))
+                                            <SummaryList
+                                                summaries={summaries}
+                                                query={summarySearchTerm}
+                                                regeneratingId={regeneratingSummaryId}
+                                                onSave={handleSaveSummaryEdit}
+                                                onRegenerate={handleRegenerateSummary}
+                                                onDelete={setPendingDeleteSummary}
+                                            />
                                         )}
                                     </div>
                                 </div>

@@ -6,6 +6,7 @@ import { useCharacterStore } from '@/stores';
 import { CharacterCard } from '@/components/character/CharacterCard';
 import { CharacterFolder } from '@/components/character/CharacterFolder';
 import { CharacterEditor } from '@/components/character/CharacterEditor';
+import { MoveToFolderDialog } from '@/components/character/MoveToFolderDialog';
 import { CharacterImporter } from '@/components/character/CharacterImporter';
 import { buildCharacterGroups } from '@/lib/character-folders';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -38,6 +39,7 @@ export function CharacterPanel({ trigger, embedded = false, onSelected }: Charac
     const [isOpen, setIsOpen] = useState(embedded);
     const [limit, setLimit] = useState(50);
     const [deleteId, setDeleteId] = useState<string | null>(null);
+    const [moving, setMoving] = useState<CharacterCardType | null>(null);
     const Content = embedded ? 'section' : SheetContent;
     const { characters, activeCharacterId, setActiveCharacterId, removeCharacter } =
         useCharacterStore();
@@ -264,6 +266,7 @@ export function CharacterPanel({ trigger, embedded = false, onSelected }: Charac
                                                 onNewDiscussion={handleNewDiscussion}
                                                 onEdit={handleEdit}
                                                 onDelete={setDeleteId}
+                                                onMove={setMoving}
                                                 onExport={handleExport}
                                                 onExportBackstage={handleExportBackstage}
                                                 onCharacterDragStart={startCharacterDrag}
@@ -284,6 +287,7 @@ export function CharacterPanel({ trigger, embedded = false, onSelected }: Charac
                                                 }
                                                 onEdit={() => handleEdit(group.character)}
                                                 onDelete={() => setDeleteId(group.character.id)}
+                                                onMove={() => setMoving(group.character)}
                                                 onExport={() => handleExport(group.character)}
                                                 onExportBackstage={() =>
                                                     handleExportBackstage(group.character)
@@ -314,6 +318,7 @@ export function CharacterPanel({ trigger, embedded = false, onSelected }: Charac
                 onClose={handleCloseEditor}
                 character={editingCharacter}
             />
+            <MoveToFolderDialog character={moving} onClose={() => setMoving(null)} />
             <ConfirmDialog
                 open={!!deleteId}
                 onOpenChange={(open) => {
