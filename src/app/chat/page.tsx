@@ -96,6 +96,10 @@ export default function ChatPage() {
     const [isRelationsSheetOpen, setIsRelationsSheetOpen] = useState(false);
     const [isRelationsDialogOpen, setIsRelationsDialogOpen] = useState(false);
     const currentApiKey = useActiveApiKey();
+    // Stored, even while it is still being decrypted: avoids flashing « Ajouter une clé ».
+    const hasApiKey = useSettingsStore((s) =>
+        s.apiKeys.some((k) => k.provider === s.activeProvider)
+    );
     const [isCharacterEditorOpen, setIsCharacterEditorOpen] = useState(false);
 
     // Context preview state
@@ -727,6 +731,9 @@ export default function ChatPage() {
                                     onExportConversation={handleExportCharacter}
                                     onDeleteCharacter={handleDeleteCharacter}
                                     onOpenSettings={() => setIsSettingsOpen(true)}
+                                    onEnterImmersive={() =>
+                                        useSettingsStore.getState().setImmersiveMode(true)
+                                    }
                                 />
                             )}
                         </AnimatePresence>
@@ -950,6 +957,17 @@ export default function ChatPage() {
                                         </Button>
                                     </div>
                                 )}
+                                {!hasApiKey && (
+                                    <Button
+                                        className="min-h-11 w-full"
+                                        onClick={() => {
+                                            setSettingsSection('api');
+                                            setIsSettingsOpen(true);
+                                        }}
+                                    >
+                                        Ajouter une clé
+                                    </Button>
+                                )}
                                 <ChatInput
                                     key={activeConversationId}
                                     draftText={
@@ -976,9 +994,11 @@ export default function ChatPage() {
                                                 );
                                     }}
                                     placeholder={
-                                        !currentApiKey
-                                            ? 'Clé API manquante — ouvrez les Réglages'
-                                            : `Message pour ${character.name}…`
+                                        !hasApiKey
+                                            ? 'Ajoutez une clé API pour écrire'
+                                            : !currentApiKey
+                                              ? 'Lecture de la clé API…'
+                                              : `Message pour ${character.name}…`
                                     }
                                 />
                             </div>

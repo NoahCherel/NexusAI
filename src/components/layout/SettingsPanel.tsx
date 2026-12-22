@@ -202,11 +202,19 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
 
             setNewKey('');
             if (isValid) {
-                setActiveProvider(selectedProvider);
                 // For NanoGPT, populate the subscription model list right away (we still have the
                 // plaintext key here, before it's cleared).
-                if (selectedProvider === 'nanogpt') {
-                    void fetchNanogptModels(newKey);
+                if (selectedProvider === 'nanogpt') await fetchNanogptModels(newKey);
+
+                // Keep the current model when it already has a key. Otherwise move to a model of
+                // the new provider: the provider alone would send it a model it does not know.
+                const state = useSettingsStore.getState();
+                if (!state.apiKeys.some((k) => k.provider === state.activeProvider)) {
+                    const usable = [...DEFAULT_MODELS, ...state.nanogptModels].find(
+                        (m) => m.provider === selectedProvider
+                    );
+                    if (usable) state.selectModel(usable);
+                    else setActiveProvider(selectedProvider);
                 }
             }
         } catch (error) {

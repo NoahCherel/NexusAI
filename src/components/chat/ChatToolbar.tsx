@@ -1,17 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ResponseControls } from '@/components/settings/ResponseControls';
 import { Book, Brain, Clapperboard, Eye, GitBranch, Heart as HeartIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PersonaSelector, ModelSelector } from '@/components/chat';
+import { AiSheet } from '@/components/chat/AiSheet';
+import { useAllModels } from '@/hooks/useAllModels';
+import { REASONING_LABELS, useReasoningEffort } from '@/hooks/useReasoningEffort';
+import { modelLabel } from '@/lib/model-list';
+import { useSettingsStore } from '@/stores/settings-store';
 import { NanoGPTUsageBadge } from '@/components/layout/NanoGPTUsage';
 import { OpenRouterBudgetBadge } from '@/components/layout/OpenRouterBudget';
 
@@ -26,6 +29,31 @@ interface ChatToolbarProps {
     onContextPreview: () => void;
 }
 
+/** Phone shortcut: names the active model and effort, and opens the panel to change them. */
+function AiButton({ onClick }: { onClick: () => void }) {
+    const provider = useSettingsStore((s) => s.activeProvider);
+    const modelId = useSettingsStore((s) => s.activeModel);
+    const label = modelLabel({ provider, modelId }, useAllModels());
+    const { value, resolved, loaded } = useReasoningEffort({ lookupAuto: false });
+    // Once the model is known, show the level really sent (it can be adjusted or ignored).
+    const effort = loaded ? resolved : value;
+    return (
+        <Button
+            variant="ghost"
+            className="min-w-0 gap-1 px-2 text-xs"
+            aria-label={`Modèle et effort : ${label}${
+                effort && effort !== 'auto' ? `, ${REASONING_LABELS[effort]}` : ''
+            }`}
+            onClick={onClick}
+        >
+            <span className="truncate">{label}</span>
+            {effort && effort !== 'auto' && (
+                <span className="shrink-0 text-primary">· {REASONING_LABELS[effort]}</span>
+            )}
+        </Button>
+    );
+}
+
 /** Row of quick-access tools above the chat input (hidden in immersive mode). */
 export function ChatToolbar({
     onOpenScene,
@@ -37,17 +65,18 @@ export function ChatToolbar({
     onContextPreview,
 }: ChatToolbarProps) {
     const [aiOpen, setAiOpen] = useState(false);
+    const [modelsOpen, setModelsOpen] = useState(false);
     return (
         <>
             <div className="sm:hidden flex items-center gap-1 min-w-0">
-                <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(44px,.6fr)_minmax(58px,.8fr)] items-center gap-1 min-w-0 flex-1">
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] items-center gap-1 min-w-0 flex-1">
                     <PersonaSelector />
-                    <Button variant="ghost" onClick={() => setAiOpen(true)}>
-                        IA
-                    </Button>
+                    <AiButton onClick={() => setAiOpen(true)} />
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="ghost">Outils</Button>
+                            <Button variant="ghost" className="px-2">
+                                Outils
+                            </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             {[
@@ -72,12 +101,15 @@ export function ChatToolbar({
                 <NanoGPTUsageBadge />
                 <OpenRouterBudgetBadge />
             </div>
-            <Dialog open={aiOpen} onOpenChange={setAiOpen}>
-                <DialogContent className="max-w-md overflow-y-auto">
-                    <DialogTitle>IA</DialogTitle>
-                    <ResponseControls showEngine={false} />
-                </DialogContent>
-            </Dialog>
+            <AiSheet
+                open={aiOpen}
+                onOpenChange={setAiOpen}
+                onOpenAllModels={() => {
+                    setAiOpen(false);
+                    setModelsOpen(true);
+                }}
+            />
+            <ModelSelector open={modelsOpen} onOpenChange={setModelsOpen} trigger={false} />
             <div className="hidden sm:flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar pb-1">
                 <PersonaSelector />
                 <ModelSelector />

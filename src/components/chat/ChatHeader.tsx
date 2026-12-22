@@ -6,6 +6,8 @@ import {
     Settings2,
     MoreVertical,
     Edit,
+    Maximize2,
+    MessagesSquare,
     Trash2,
     Download,
     Upload,
@@ -32,6 +34,7 @@ interface ChatHeaderProps {
     onExportConversation: () => void;
     onDeleteCharacter: () => void;
     onOpenSettings: () => void;
+    onEnterImmersive: () => void;
 }
 
 /** Chat page header: character identity + actions menu. Hidden in immersive mode. */
@@ -46,6 +49,7 @@ export function ChatHeader({
     onExportConversation,
     onDeleteCharacter,
     onOpenSettings,
+    onEnterImmersive,
 }: ChatHeaderProps) {
     return (
         <motion.header
@@ -113,13 +117,27 @@ export function ChatHeader({
             <div className="flex items-center gap-1 sm:gap-2">
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8">
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="shrink-0 h-8 w-8"
+                            aria-label="Menu de la discussion"
+                        >
                             <MoreVertical className="h-4 w-4" />
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-48">
                         <DropdownMenuItem onClick={onOpenConversations}>
+                            <MessagesSquare className="h-4 w-4 mr-2" />
                             Changer de discussion
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={onOpenSettings} className="sm:hidden">
+                            <Settings2 className="h-4 w-4 mr-2" />
+                            Réglages
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={onEnterImmersive}>
+                            <Maximize2 className="h-4 w-4 mr-2" />
+                            Mode immersif
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={onEditCharacter}>
                             <Edit className="h-4 w-4 mr-2" />

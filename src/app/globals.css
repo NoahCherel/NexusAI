@@ -328,7 +328,8 @@
         max-height: calc(var(--visible-height, 100dvh) - 24px);
         left: 0;
         top: auto;
-        bottom: 0;
+        /* Above the keyboard: iOS lays fixed elements out behind it. */
+        bottom: max(0px, calc(100dvh - var(--visible-top, 0px) - var(--visible-height, 100dvh)));
         transform: none;
         border-radius: 18px 18px 0 0;
         padding-bottom: env(safe-area-inset-bottom);

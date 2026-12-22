@@ -1,8 +1,20 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { ChevronDown, ChevronLeft, Plus, Sparkles, Zap, X, Cpu, Search, Check } from 'lucide-react';
-import { useSettingsStore, DEFAULT_MODELS } from '@/stores/settings-store';
+import {
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Plus,
+    Sparkles,
+    Zap,
+    X,
+    Cpu,
+    Search,
+    Check,
+    Info,
+} from 'lucide-react';
+import { useSettingsStore, DEFAULT_MODELS, type CustomModel } from '@/stores/settings-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -16,15 +28,29 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { useNotificationStore } from '@/components/ui/api-notification';
+import { ModelStar } from '@/components/chat/ModelStar';
+import { useAllModels } from '@/hooks/useAllModels';
+import { groupModels, modelLabel, sameModel, type ModelGroup } from '@/lib/model-list';
 
-export function ModelSelector() {
+interface ModelSelectorProps {
+    /** Controlled mode: the AI panel opens the full list itself. */
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    /** false = render no button, only the dialog. */
+    trigger?: boolean;
+}
+
+export function ModelSelector({
+    open: controlledOpen,
+    onOpenChange,
+    trigger = true,
+}: ModelSelectorProps = {}) {
     const {
         activeModel,
-        setActiveModel,
         activeProvider,
-        setActiveProvider,
+        selectModel,
+        favoriteModels,
         customModels,
-        nanogptModels,
         addCustomModel,
         removeCustomModel,
     } = useSettingsStore();
@@ -39,7 +65,14 @@ export function ModelSelector() {
         },
     };
 
-    const [open, setOpen] = useState(false);
+    const [innerOpen, setInnerOpen] = useState(false);
+    const open = controlledOpen ?? innerOpen;
+    const setOpen = (next: boolean) => {
+        setInnerOpen(next);
+        onOpenChange?.(next);
+    };
+    // null = automatic: NanoGPT is open only when it holds the active model.
+    const [nanoToggled, setNanoToggled] = useState<boolean | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
     const [isMobile, setIsMobile] = useState(false);
@@ -50,12 +83,9 @@ export function ModelSelector() {
     const [newModelConfigId, setNewModelConfigId] = useState('');
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
-    // Combine default, custom, and NanoGPT subscription models
-    const allModels = [...DEFAULT_MODELS, ...customModels, ...nanogptModels];
-    // Resolve by the {provider, modelId} pair — NanoGPT and OpenRouter can share IDs (e.g.
-    // "openai/gpt-4o"), so matching modelId alone would pick the wrong entry.
-    const isActiveModel = (m: (typeof allModels)[number]) =>
-        m.modelId === activeModel && m.provider === activeProvider;
+    const allModels = useAllModels();
+    const activeRef = { provider: activeProvider, modelId: activeModel };
+    const isActiveModel = (m: CustomModel) => sameModel(m, activeRef);
     const currentActiveModel = allModels.find(isActiveModel);
 
     useEffect(() => {
@@ -72,6 +102,7 @@ export function ModelSelector() {
             setSelectedModelId(null);
             setIsCreatingModel(false);
             setSearchQuery('');
+            setNanoToggled(null);
         }
     };
 
@@ -109,8 +140,7 @@ export function ModelSelector() {
                     activeModel === customModel.modelId &&
                     activeProvider === customModel.provider
                 ) {
-                    setActiveModel(DEFAULT_MODELS[0].modelId);
-                    setActiveProvider(DEFAULT_MODELS[0].provider);
+                    selectModel(DEFAULT_MODELS[0]);
                 }
                 setSelectedModelId(null);
                 setConfirmDeleteOpen(false);
@@ -119,124 +149,134 @@ export function ModelSelector() {
         }
     };
 
-    const isCustomModel = (id: string) => customModels.some((m) => m.modelId === id);
+    const isCustomModel = (model: CustomModel) => customModels.some((m) => m.id === model.id);
 
-    const filteredModels = allModels.filter(
-        (m) =>
-            m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            m.modelId.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+    const groups = groupModels({
+        all: allModels,
+        custom: customModels,
+        favorites: favoriteModels,
+        query: searchQuery,
+    });
 
     const autoSelectedModel = allModels.find((m) => m.id === selectedModelId);
     const showEditorOnMobile = isMobile && (selectedModelId !== null || isCreatingModel);
 
     // Render grouped lists
-    const renderModelGroup = (title: string, models: typeof allModels) => {
-        if (models.length === 0) return null;
+    const renderModelGroup = (group: ModelGroup) => {
+        const expanded = !group.collapsed || (nanoToggled ?? group.models.some(isActiveModel));
         return (
-            <div className="space-y-1 mb-4">
-                <div className="px-2 py-1.5 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                    {title}
-                </div>
-                {models.map((model) => (
-                    <div
-                        key={model.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => {
-                            setActiveProvider(model.provider);
-                            setActiveModel(model.modelId);
-                            setOpen(false);
-                        }}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                                setActiveProvider(model.provider);
-                                setActiveModel(model.modelId);
-                                setOpen(false);
-                            }
-                        }}
-                        className={cn(
-                            'text-left p-2 rounded-lg text-xs transition-all flex items-center justify-between group h-11 shrink-0 cursor-pointer',
-                            selectedModelId === model.id && !isCreatingModel
-                                ? 'bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 translate-x-1'
-                                : 'hover:bg-muted/80 text-muted-foreground hover:text-foreground'
-                        )}
+            <div key={group.id} className="space-y-1 mb-4">
+                {group.collapsed ? (
+                    <button
+                        type="button"
+                        aria-expanded={expanded}
+                        onClick={() => setNanoToggled(!expanded)}
+                        className="flex min-h-11 w-full items-center justify-between rounded-lg px-2 text-left text-sm font-semibold hover:bg-muted/60"
                     >
-                        <div className="flex items-center gap-2 min-w-0 flex-1 pl-1">
-                            {model.isFree ? (
-                                <Sparkles
-                                    className={cn(
-                                        'w-4 h-4 shrink-0',
-                                        selectedModelId === model.id && !isCreatingModel
-                                            ? 'text-primary-foreground'
-                                            : 'text-green-500'
-                                    )}
-                                />
-                            ) : (
-                                <Zap
-                                    className={cn(
-                                        'w-4 h-4 shrink-0',
-                                        selectedModelId === model.id && !isCreatingModel
-                                            ? 'text-primary-foreground'
-                                            : 'text-yellow-500'
-                                    )}
-                                />
+                        {group.title} ({group.models.length})
+                        <ChevronRight
+                            className={cn(
+                                'h-4 w-4 text-muted-foreground transition-transform',
+                                expanded && 'rotate-90'
                             )}
-                            <span className="font-semibold truncate">{model.name}</span>
-                        </div>
-                        {isActiveModel(model) && (
-                            <div className="shrink-0 flex items-center mr-2">
-                                <Check
-                                    className={cn(
-                                        'w-4 h-4',
-                                        selectedModelId === model.id && !isCreatingModel
-                                            ? 'text-primary-foreground'
-                                            : 'text-primary'
-                                    )}
-                                />
-                            </div>
-                        )}
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Détails de ${model.name}`}
-                            onKeyDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedModelId(model.id);
-                                setIsCreatingModel(false);
-                            }}
-                        >
-                            Détails
-                        </Button>
+                        />
+                    </button>
+                ) : (
+                    <div className="px-2 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        {group.title}
                     </div>
-                ))}
+                )}
+                {expanded &&
+                    group.models.map((model) => {
+                        const isActive = isActiveModel(model);
+                        const isShown = selectedModelId === model.id && !isCreatingModel;
+                        return (
+                            <div
+                                key={model.id}
+                                data-active-model={isActive || undefined}
+                                className={cn(
+                                    'flex items-center rounded-lg text-xs transition-colors',
+                                    isShown ? 'bg-primary/15' : 'hover:bg-muted/80'
+                                )}
+                            >
+                                <button
+                                    type="button"
+                                    aria-pressed={isActive}
+                                    onClick={() => {
+                                        selectModel(model);
+                                        handleOpenChange(false);
+                                    }}
+                                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 pl-3 text-left"
+                                >
+                                    {model.isFree ? (
+                                        <Sparkles className="w-4 h-4 shrink-0 text-green-500" />
+                                    ) : (
+                                        <Zap className="w-4 h-4 shrink-0 text-yellow-500" />
+                                    )}
+                                    <span
+                                        className={cn(
+                                            'min-w-0 flex-1 truncate font-semibold',
+                                            isActive ? 'text-primary' : 'text-foreground/90'
+                                        )}
+                                    >
+                                        {model.name}
+                                    </span>
+                                    {isActive && (
+                                        <Check className="w-4 h-4 shrink-0 text-primary" />
+                                    )}
+                                </button>
+                                <ModelStar model={model} />
+                                <button
+                                    type="button"
+                                    aria-label={`Détails de ${model.name}`}
+                                    onClick={() => {
+                                        setSelectedModelId(model.id);
+                                        setIsCreatingModel(false);
+                                    }}
+                                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+                                >
+                                    <Info className="h-4 w-4" />
+                                </button>
+                            </div>
+                        );
+                    })}
             </div>
         );
     };
 
     return (
         <>
-            <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
-                onClick={() => setOpen(true)}
-            >
-                {currentActiveModel?.isFree ? (
-                    <Sparkles className="w-3 h-3 text-green-500 shrink-0" />
-                ) : (
-                    <Zap className="w-3 h-3 text-yellow-500 shrink-0" />
-                )}
-                <span className="max-w-[120px] truncate inline-block">
-                    {currentActiveModel?.name || 'Choisir un modèle'}
-                </span>
-                <ChevronDown className="w-3 h-3 opacity-50 hidden sm:block shrink-0" />
-            </Button>
+            {trigger && (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    onClick={() => setOpen(true)}
+                >
+                    {currentActiveModel?.isFree ? (
+                        <Sparkles className="w-3 h-3 text-green-500 shrink-0" />
+                    ) : (
+                        <Zap className="w-3 h-3 text-yellow-500 shrink-0" />
+                    )}
+                    <span className="max-w-[120px] truncate inline-block">
+                        {modelLabel(activeRef, allModels)}
+                    </span>
+                    <ChevronDown className="w-3 h-3 opacity-50 hidden sm:block shrink-0" />
+                </Button>
+            )}
 
             <Dialog open={open} onOpenChange={handleOpenChange}>
                 <DialogContent
                     showCloseButton={false}
+                    onOpenAutoFocus={(e) => {
+                        // Start on the active model, and keep the phone keyboard closed.
+                        e.preventDefault();
+                        const content = e.currentTarget as HTMLElement;
+                        content.focus();
+                        content
+                            .querySelector('[data-active-model]')
+                            ?.scrollIntoView({ block: 'center' });
+                    }}
                     className={cn(
                         showEditorOnMobile ? 'mobile-editor' : 'mobile-picker',
                         'max-sm:translate-x-0 max-sm:translate-y-0 max-w-4xl h-[80vh] p-0 flex flex-col overflow-hidden glass-heavy border-primary/20'
@@ -313,36 +353,9 @@ export function ModelSelector() {
 
                             <ScrollArea className="flex-1 min-h-0 custom-scrollbar">
                                 <div className="flex flex-col p-2 gap-1.5 pt-3 pb-8">
-                                    {renderModelGroup(
-                                        'Modèles gratuits',
-                                        filteredModels.filter(
-                                            (m) => m.isFree && m.provider !== 'nanogpt'
-                                        )
-                                    )}
-                                    {renderModelGroup(
-                                        'Modèles premium',
-                                        filteredModels.filter(
-                                            (m) =>
-                                                !m.isFree &&
-                                                !isCustomModel(m.modelId) &&
-                                                m.provider !== 'nanogpt'
-                                        )
-                                    )}
-                                    {renderModelGroup(
-                                        'NanoGPT (Abonnement)',
-                                        filteredModels.filter((m) => m.provider === 'nanogpt')
-                                    )}
-                                    {renderModelGroup(
-                                        'Modèles personnalisés',
-                                        filteredModels.filter(
-                                            (m) =>
-                                                isCustomModel(m.modelId) &&
-                                                !m.isFree &&
-                                                m.provider !== 'nanogpt'
-                                        )
-                                    )}
+                                    {groups.map(renderModelGroup)}
 
-                                    {filteredModels.length === 0 && (
+                                    {groups.length === 0 && (
                                         <div className="text-center py-12 px-6">
                                             <div className="bg-muted/20 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3">
                                                 <Search className="w-6 h-6 opacity-20" />
@@ -458,12 +471,7 @@ export function ModelSelector() {
                                                     }
                                                     className="text-xs h-7 px-3 w-fit"
                                                     onClick={() => {
-                                                        // Keep provider in sync with the model, else a
-                                                        // NanoGPT model would be sent to OpenRouter.
-                                                        setActiveProvider(
-                                                            autoSelectedModel.provider
-                                                        );
-                                                        setActiveModel(autoSelectedModel.modelId);
+                                                        selectModel(autoSelectedModel);
                                                         toast.success(
                                                             `Modèle actif : ${autoSelectedModel.name}`
                                                         );
@@ -488,7 +496,7 @@ export function ModelSelector() {
                                                         PREMIUM
                                                     </span>
                                                 )}
-                                                {isCustomModel(autoSelectedModel.modelId) && (
+                                                {isCustomModel(autoSelectedModel) && (
                                                     <span className="text-[10px] font-bold text-blue-500 bg-blue-500/10 px-2 py-1 rounded inline-block">
                                                         PERSO
                                                     </span>
@@ -519,7 +527,7 @@ export function ModelSelector() {
                                         </div>
                                     </div>
 
-                                    {isCustomModel(autoSelectedModel.modelId) && (
+                                    {isCustomModel(autoSelectedModel) && (
                                         <div className="flex items-center justify-between border-t border-border/50 pt-6 mt-4 shrink-0 max-w-2xl">
                                             <div />
                                             <Button
