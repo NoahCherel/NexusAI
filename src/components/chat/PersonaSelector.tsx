@@ -120,9 +120,7 @@ export function PersonaSelector() {
     const handleSave = () => {
         if (!editingPersona?.id) return;
 
-        const saved = useSettingsStore
-            .getState()
-            .personas.find((p) => p.id === editingPersona.id);
+        const saved = useSettingsStore.getState().personas.find((p) => p.id === editingPersona.id);
         if (!saved) return;
 
         const trimmedName = editingPersona.name.trim();

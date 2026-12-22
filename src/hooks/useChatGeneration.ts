@@ -1123,7 +1123,8 @@ export function useChatGeneration({
                         );
                     }
                 } finally {
-                    if (abortControllerRef.current === controller) abortControllerRef.current = null;
+                    if (abortControllerRef.current === controller)
+                        abortControllerRef.current = null;
                 }
 
                 // Strip the trailing usage sentinel — the drafted text goes into the input box.

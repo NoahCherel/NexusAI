@@ -5,11 +5,10 @@ import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { parseNumberInput } from '@/lib/number-input';
 
-export interface NumberFieldProps
-    extends Omit<
-        React.ComponentProps<typeof Input>,
-        'type' | 'value' | 'defaultValue' | 'onChange' | 'min' | 'max' | 'step'
-    > {
+export interface NumberFieldProps extends Omit<
+    React.ComponentProps<typeof Input>,
+    'type' | 'value' | 'defaultValue' | 'onChange' | 'min' | 'max' | 'step'
+> {
     value: number;
     onCommit: (value: number) => void;
     min?: number;

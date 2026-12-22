@@ -481,9 +481,7 @@ export function PresetEditor() {
                                     <Label>Tokens de sortie max</Label>
                                     <NumberField
                                         value={activePreset.maxOutputTokens}
-                                        onCommit={(maxOutputTokens) =>
-                                            update({ maxOutputTokens })
-                                        }
+                                        onCommit={(maxOutputTokens) => update({ maxOutputTokens })}
                                         min={100}
                                         step={100}
                                         integer

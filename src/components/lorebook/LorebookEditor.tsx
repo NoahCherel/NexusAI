@@ -157,7 +157,8 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
             }
             const previouslySelected = scope === 'world' ? selectedEntry : null;
             const wasSelected =
-                previouslySelected !== null && findEntryIndex(freshList, previouslySelected) === idx;
+                previouslySelected !== null &&
+                findEntryIndex(freshList, previouslySelected) === idx;
             const nextList = freshList.filter((_, i) => i !== idx);
             chatState.setWorldEntries(convId, nextList);
             if (scope === 'world' && previouslySelected) {

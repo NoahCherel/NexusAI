@@ -31,8 +31,19 @@ describe('findEntryIndex', () => {
     });
 
     it('treats missing title and empty string title as equivalent', () => {
-        const entry: LorebookEntry = { keys: ['x'], content: 'Sans titre', enabled: true, priority: 10 };
-        const copy: LorebookEntry = { title: '', keys: ['x'], content: 'Sans titre', enabled: true, priority: 10 };
+        const entry: LorebookEntry = {
+            keys: ['x'],
+            content: 'Sans titre',
+            enabled: true,
+            priority: 10,
+        };
+        const copy: LorebookEntry = {
+            title: '',
+            keys: ['x'],
+            content: 'Sans titre',
+            enabled: true,
+            priority: 10,
+        };
 
         expect(findEntryIndex([entry], copy)).toBe(0);
     });
