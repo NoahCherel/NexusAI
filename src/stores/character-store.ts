@@ -13,6 +13,8 @@ interface CharacterState {
     characters: CharacterWithMemory[];
     activeCharacterId: string | null;
     isLoading: boolean;
+    /** The library could not be read: an empty list then says nothing about the data. */
+    loadFailed: boolean;
 
     // Actions
     loadCharacters: () => Promise<void>;
@@ -28,6 +30,7 @@ export const useCharacterStore = create<CharacterState>()((set, get) => ({
     characters: [],
     activeCharacterId: null,
     isLoading: true,
+    loadFailed: false,
 
     // Load all characters from IndexedDB on init
     loadCharacters: async () => {
@@ -43,10 +46,10 @@ export const useCharacterStore = create<CharacterState>()((set, get) => ({
                 }
             }
 
-            set({ characters, activeCharacterId: activeId, isLoading: false });
+            set({ characters, activeCharacterId: activeId, isLoading: false, loadFailed: false });
         } catch (error) {
             console.error('[CharacterStore] Failed to load characters:', error);
-            set({ isLoading: false });
+            set({ isLoading: false, loadFailed: true });
         }
     },
 

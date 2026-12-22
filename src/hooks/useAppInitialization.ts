@@ -3,7 +3,6 @@
 import { useEffect, useRef } from 'react';
 import { useCharacterStore } from '@/stores/character-store';
 import { useChatStore } from '@/stores/chat-store';
-import { initDB } from '@/lib/db';
 
 /**
  * Hook to initialize IndexedDB and load data on app start.
@@ -20,22 +19,18 @@ export function useAppInitialization() {
         initialized.current = true;
 
         const init = async () => {
+            // Opens the database, and records a failure instead of throwing.
+            await loadCharacters();
+            // Free the ~118 MB multilingual-e5 model cache downloaded by older builds.
             try {
-                await initDB();
-                // Free the ~118 MB multilingual-e5 model cache downloaded by older builds.
-                try {
-                    if (typeof caches !== 'undefined') {
-                        void caches.delete('transformers-cache').catch(() => {});
-                    }
-                } catch {
-                    // CacheStorage may be unavailable in private browsing or restricted contexts.
+                if (typeof caches !== 'undefined') {
+                    void caches.delete('transformers-cache').catch(() => {});
                 }
-                // Ask the browser not to evict our data under storage pressure.
-                void navigator.storage?.persist?.().catch(() => {});
-                await loadCharacters();
-            } catch (error) {
-                console.error('App initialization failed:', error);
+            } catch {
+                // CacheStorage may be unavailable in private browsing or restricted contexts.
             }
+            // Ask the browser not to evict our data under storage pressure.
+            void navigator.storage?.persist?.().catch(() => {});
         };
 
         init();

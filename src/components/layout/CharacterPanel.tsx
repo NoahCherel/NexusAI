@@ -51,6 +51,7 @@ export function CharacterPanel({
     const { characters, activeCharacterId, setActiveCharacterId, removeCharacter } =
         useCharacterStore();
     const isLoadingCharacters = useCharacterStore((s) => s.isLoading);
+    const loadFailed = useCharacterStore((s) => s.loadFailed);
     const needsKey = useSettingsStore((s) => s.apiKeys.length === 0);
     const [searchTerm, setSearchTerm] = useState('');
     const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -254,7 +255,28 @@ export function CharacterPanel({
 
                     <ScrollArea className="character-scroll flex-1 min-h-0 w-full min-w-0">
                         <div className="px-4 pb-6 space-y-2 w-full max-w-full">
-                            {characters.length === 0 && !isLoadingCharacters ? (
+                            {characters.length === 0 && loadFailed ? (
+                                <div role="alert" className="space-y-4 px-2 py-8 text-center">
+                                    <div className="space-y-1">
+                                        <h3 className="text-lg font-semibold">
+                                            Lecture impossible
+                                        </h3>
+                                        <p className="text-sm text-muted-foreground">
+                                            L&apos;app n&apos;a pas pu lire vos personnages et vos
+                                            discussions. Cela ne veut pas dire qu&apos;ils sont
+                                            effacés : réessayez, ou fermez puis rouvrez l&apos;app.
+                                        </p>
+                                    </div>
+                                    <Button
+                                        className="min-h-11 w-full"
+                                        onClick={() =>
+                                            void useCharacterStore.getState().loadCharacters()
+                                        }
+                                    >
+                                        Réessayer
+                                    </Button>
+                                </div>
+                            ) : characters.length === 0 && !isLoadingCharacters ? (
                                 <div className="space-y-4 px-2 py-8">
                                     <div className="space-y-1 text-center">
                                         <h3 className="text-lg font-semibold">Bienvenue</h3>
