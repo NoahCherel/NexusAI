@@ -1,41 +1,83 @@
 <div align="center">
 
-<img src="src/app/icon.svg" width="96" alt="NexusAI logo" />
+<img src="Docs/images/banner.webp" alt="NexusAI: roleplay stories that remember, branch and stay in character. Three phone screens show the character library, a chat and the branch map." />
 
-# NexusAI
+<br />
 
-**A local-first roleplay front-end for long, multi-character stories.**
-
-Character cards, branching chats, a memory that scales to thousands of messages, and a canon
-layer that keeps a franchise's characters true to themselves. Everything stays in your browser.
+**A roleplay app for long stories with a whole cast.**<br />
+Bring your character cards and your own API key. Your stories stay on your device.
 
 [![CI](https://github.com/NoahCherel/NexusAI/actions/workflows/ci.yml/badge.svg)](https://github.com/NoahCherel/NexusAI/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
 ![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
-![PWA](https://img.shields.io/badge/PWA-ready-5a0fc8)
+![PWA](https://img.shields.io/badge/PWA-iPhone%20%26%20Android-5a0fc8)
 
-**English** · [Français](README.fr.md)
+[**Try it online**](https://nexus-ai-ecru-xi.vercel.app) · [**Run it locally**](#try-it) · [**Features**](#features) · [Français](README.fr.md)
 
 </div>
 
----
-
 > [!NOTE]
-> The interface is in **French**. The prompts sent to the models work in any language.
+> The interface is in **French**. You can write and play in any language your model speaks.
 
 ## Why NexusAI
 
-Most roleplay front-ends are built for a short chat with one character. NexusAI is built for
-the opposite: hundreds of messages, a whole cast on stage, and cards that describe an entire
-world (a "Naruto RPG", a "Bleach RPG") where every NPC is a canonical character of the work.
+Most roleplay apps are built for a short chat with one character. NexusAI is built for the
+opposite: thousands of messages, several characters on stage, and cards that describe an entire
+world.
 
-- **It remembers.** Old messages are folded into a hierarchical Chronicle instead of being
-  forgotten when they leave the context window.
-- **It stays canon.** Canonical facts about characters live in a separate, read-only layer;
-  what happens in _your_ story is journaled on top and never overwrites it.
-- **It is yours.** No account, no server-side database: your library lives in your browser,
-  and API keys are encrypted on your device.
+- **It remembers.** Old messages are folded into summaries you can read and edit, instead of
+  vanishing when the model runs out of context.
+- **It branches.** Every reroll is kept. A map shows where your story split, and you can bring
+  any version back.
+- **It stays in character.** For cards based on an existing work, the facts about its characters
+  are kept apart from what happens in _your_ story, so neither overwrites the other.
+- **It is yours.** No account and no database on a server. Your library lives in your browser and
+  your API keys are encrypted there.
+
+## A look inside
+
+<table>
+<tr>
+<td width="33%" align="center" valign="top"><img src="Docs/images/chat.webp" alt="Chat screen with narration in italics and dialogue in plain text" /><br /><b>Chat</b><br />Narration and dialogue are told apart. Tokens and cost show under each reply.</td>
+<td width="33%" align="center" valign="top"><img src="Docs/images/branches.webp" alt="Branch map: a violet line for the story shown, with side branches" /><br /><b>Branch map</b><br />Follow the violet line. Open any other version, however many there are.</td>
+<td width="33%" align="center" valign="top"><img src="Docs/images/memory.webp" alt="Memory screen with an arc unfolding into sections" /><br /><b>Memory</b><br />Arcs hold sections, sections hold fragments. All of them can be edited.</td>
+</tr>
+<tr>
+<td width="33%" align="center" valign="top"><img src="Docs/images/model-picker.webp" alt="Panel with reasoning effort buttons and favourite models" /><br /><b>Model and effort</b><br />Change model or reasoning effort in two taps, with your favourites on top.</td>
+<td width="33%" align="center" valign="top"><img src="Docs/images/relations.webp" alt="Relationship screen with four gauges" /><br /><b>Relationships</b><br />Trust, affection, respect and attraction, each way, with the reason for every change.</td>
+<td width="33%" align="center" valign="top"><img src="Docs/images/library.webp" alt="Character library with a folder of characters" /><br /><b>Library</b><br />Import cards, sort them into folders, pick up where you left off.</td>
+</tr>
+</table>
+
+<sub>Demo story and portraits made for this page. They are not included in the app.</sub>
+
+## Try it
+
+**You need** an API key from [OpenRouter](https://openrouter.ai/keys), NanoGPT or OpenAI. With
+OpenRouter you can start on free models: the app selects its free router by default.
+
+**On the web.** Open the [online version](https://nexus-ai-ecru-xi.vercel.app), then follow the welcome screen: add your key,
+import a character, play. Your key passes through that server on its way to the provider, so for
+regular use [deploy your own copy](#deploy-your-own). It is free on Vercel's hobby plan.
+
+**On your computer.** With Node.js 22 (20+ works):
+
+```bash
+git clone https://github.com/NoahCherel/NexusAI.git
+cd NexusAI
+npm install
+npm run dev
+```
+
+Open <http://localhost:3000>. There is nothing to configure. For a production build:
+`npm run build && npm start`.
+
+**First steps in the app**
+
+1. **Réglages → Connexions**: add your API key.
+2. **Importer**: choose a card file, paste a link, or browse the Chub catalogue.
+3. Tap the character and write your first message.
 
 ## Features
 
@@ -50,8 +92,10 @@ world (a "Naruto RPG", a "Bleach RPG") where every NPC is a canonical character 
 
 ### Conversations
 
-- **Branching**: regenerate, swipe between alternatives, and navigate the whole message tree.
-- Edit, continue, retry, or let the AI **impersonate** your persona for a draft.
+- **Branching**: regenerate, swipe between versions, and see them all on a **branch map** that
+  stays readable with hundreds of forks. Go back to any message without losing what follows.
+- Edit, continue, retry, or let the AI **draft your next message** in your persona's voice.
+- Rename your discussions and recognise them by their last line.
 - **Personas** attached to each message, so switching persona never rewrites history.
 - **Context preview**: see exactly what will be sent to the model, zone by zone, with token
   counts.
@@ -73,7 +117,7 @@ world (a "Naruto RPG", a "Bleach RPG") where every NPC is a canonical character 
   case and French elisions. Each playthrough fills its own lorebook automatically (places,
   factions, objects, events) without touching the shared card; entries you edit by hand are
   never overwritten. Mobile-friendly editor, and « Ajouter au lorebook » on any message.
-- **Canon Codex**: for whole-work cards, canonical character dossiers fetched from the web and
+- **Canon layer** (« Univers canon »): for whole-work cards, canonical character dossiers fetched from the web and
   capped at the story's point in the timeline, a casting roster, and an arc compass that tracks
   where the story stands.
 - **Relationships**: directional bonds (A→B is not B→A) on four axes — trust, affection,
@@ -84,6 +128,8 @@ world (a "Naruto RPG", a "Bleach RPG") where every NPC is a canonical character 
 ### Models and costs
 
 - **OpenRouter**, **NanoGPT** (subscription models and live quota) and **OpenAI**.
+- Favourite and recent models, and a **reasoning effort** setting that only offers the levels the
+  model accepts.
 - OpenRouter extras: **Batch API** models (`:batch`, half price), flex tier, real per-message
   cost and an optional **weekly budget**.
 - **Prompt caching**: the prompt is split into a stable prefix, a history window and a dynamic
@@ -117,29 +163,12 @@ world (a "Naruto RPG", a "Bleach RPG") where every NPC is a canonical character 
 The server is **stateless**: it relays requests (so they avoid browser CORS limits) and keeps
 nothing. Every character, message and setting lives in the browser that created it.
 
-## Getting started
-
-**Requirements:** Node.js 22 (20+ works) and npm.
-
-```bash
-git clone https://github.com/NoahCherel/NexusAI.git
-cd NexusAI
-npm install
-npm run dev
-```
-
-Open <http://localhost:3000>, then:
-
-1. **Réglages → Connexions**: add an OpenRouter, NanoGPT or OpenAI API key.
-2. Import a character card (file or link), or browse the Chub catalogue.
-3. Start a conversation.
-
-No environment variables are needed. For a production build: `npm run build && npm start`.
-
 ## Deploy your own
 
-NexusAI runs on any Node host that supports Next.js. On **Vercel**: fork the repository, import
-it, and deploy — no configuration needed.
+NexusAI runs on any Node host that supports Next.js. On **Vercel**, no configuration is
+needed:
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FNoahCherel%2FNexusAI)
 
 - API keys are stored encrypted in the browser, but each request passes through your
   deployment's server routes on its way to the provider. Host your own instance rather than
@@ -164,6 +193,24 @@ Open your instance in Safari (iOS) or Chrome (Android) and choose **Add to Home 
 - **Restaurer un fichier de sauvegarde globale** verifies the file and shows what it contains
   before writing anything; cancel at that step to check a backup without touching your data.
 - API keys are never part of a backup: enter them again on a new device.
+
+## Questions
+
+**Is it free?** The app is. You pay your model provider for what you use, or nothing on free
+models. The real cost can be shown under each reply, and you can set a weekly budget.
+
+**Who can read my stories?** They are stored in your browser. To get a reply, the messages needed
+go through the server that hosts the app, then to the model provider you chose, under that
+provider's privacy policy. The server code stores nothing.
+
+**What happens if I clear my browser data?** Your library goes with it. Make a
+[backup](#backups) from time to time.
+
+**Can I bring my SillyTavern cards and presets?** Yes: Character Card V2 files (PNG or JSON) and
+JSON presets.
+
+**Will there be an English interface?** Not yet. Help with translation is welcome:
+[open an issue](https://github.com/NoahCherel/NexusAI/issues).
 
 ## Project structure
 
