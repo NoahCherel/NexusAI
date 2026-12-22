@@ -469,6 +469,7 @@ function CastSidebar({
                                 variant="ghost"
                                 size="icon"
                                 className="h-6 w-6 opacity-60 hover:opacity-100 hover:bg-destructive/10 hover:text-destructive shrink-0"
+                                aria-label={`Supprimer la fiche de ${d.character}`}
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     onDelete(d.character);

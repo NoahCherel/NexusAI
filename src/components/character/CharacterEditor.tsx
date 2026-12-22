@@ -11,7 +11,7 @@ import { populateCanonRoster } from '@/lib/ai/director';
 import { listFolders } from '@/lib/character-folders';
 import { isFormDirty } from '@/lib/form-dirty';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { notifyWriteError } from '@/components/ui/api-notification';
+import { notifyError } from '@/components/ui/api-notification';
 import type { CharacterCard } from '@/types';
 import {
     Dialog,
@@ -192,7 +192,13 @@ export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorP
 
             onClose();
         } catch (err) {
-            notifyWriteError(err);
+            console.error('[CharacterEditor] Save failed:', err);
+            // Not `notifyWriteError`: it stays silent for a minute after the first failure,
+            // and every tap on « Enregistrer » deserves an answer.
+            notifyError(
+                'Enregistrement impossible',
+                'La fiche n’a pas pu être enregistrée. Elle reste ouverte : réessayez.'
+            );
         } finally {
             setIsSaving(false);
         }

@@ -1007,6 +1007,8 @@ export function useChatGeneration({
         setIsLoading(true);
 
         let generatedText = '';
+        // One AbortController for both batch and live impersonation so Stop aborts it.
+        const controller = new AbortController();
 
         try {
             const activePreset = getActivePreset();
@@ -1073,94 +1075,77 @@ export function useChatGeneration({
                 useFlexTier: activePreset?.useFlexTier ?? useFlexTier,
             };
 
-            // Single AbortController for both batch and live impersonation so Stop aborts it.
-            let controller: AbortController | null = null;
+            abortControllerRef.current?.abort();
+            abortControllerRef.current = controller;
+
             try {
-                controller = new AbortController();
-                abortControllerRef.current?.abort();
-                abortControllerRef.current = controller;
-
-                try {
-                    // A `:batch` model: the draft arrives whole after a few minutes. The wait is
-                    // shown next to the input (there is no bubble for a draft) and Stop cancels it.
-                    let batchDone = false;
-                    if (activeProvider === 'openrouter' && isBatchModel(activeModel)) {
-                        let submittedAt = 0;
-                        try {
-                            const result = await runBatchedGeneration({
-                                apiKey: currentApiKey!,
-                                body: requestBody,
-                                customId: crypto.randomUUID(),
-                                signal: controller.signal,
-                                onSubmitted: (_batchId, at) => {
-                                    submittedAt = at;
-                                    setBatchWait({ step: 'validating', submittedAt });
-                                },
-                                onStep: (step) => setBatchWait({ step, submittedAt }),
-                                fallbackNotice: 'brouillon généré en direct au tarif standard',
-                            });
-                            if (result) {
-                                // Same wire shape as the live route, so the shared parser below applies.
-                                generatedText =
-                                    (result.reasoning ? `<think>${result.reasoning}</think>` : '') +
-                                    result.content;
-                                if (result.usage.cost && result.usage.cost > 0) {
-                                    useSettingsStore.getState().addWeeklySpend(result.usage.cost);
-                                }
-                                batchDone = true;
-                            } else {
-                                // Batch-only listing: the live route needs the base slug.
-                                requestBody.model = stripBatchSuffix(activeModel);
+                // A `:batch` model: the draft arrives whole after a few minutes. The wait is
+                // shown next to the input (there is no bubble for a draft) and Stop cancels it.
+                let batchDone = false;
+                if (activeProvider === 'openrouter' && isBatchModel(activeModel)) {
+                    let submittedAt = 0;
+                    try {
+                        const result = await runBatchedGeneration({
+                            apiKey: currentApiKey!,
+                            body: requestBody,
+                            customId: crypto.randomUUID(),
+                            signal: controller.signal,
+                            onSubmitted: (_batchId, at) => {
+                                submittedAt = at;
+                                setBatchWait({ step: 'validating', submittedAt });
+                            },
+                            onStep: (step) => setBatchWait({ step, submittedAt }),
+                            fallbackNotice: 'brouillon généré en direct au tarif standard',
+                        });
+                        if (result) {
+                            // Same wire shape as the live route, so the shared parser below applies.
+                            generatedText =
+                                (result.reasoning ? `<think>${result.reasoning}</think>` : '') +
+                                result.content;
+                            if (result.usage.cost && result.usage.cost > 0) {
+                                useSettingsStore.getState().addWeeklySpend(result.usage.cost);
                             }
-                        } finally {
-                            setBatchWait(null);
+                            batchDone = true;
+                        } else {
+                            // Batch-only listing: the live route needs the base slug.
+                            requestBody.model = stripBatchSuffix(activeModel);
                         }
+                    } finally {
+                        setBatchWait(null);
                     }
-
-                    if (!batchDone) {
-                        generatedText = await readChatStream(
-                            await postChat(requestBody, controller.signal)
-                        );
-                    }
-                } finally {
-                    if (abortControllerRef.current === controller)
-                        abortControllerRef.current = null;
                 }
 
-                // Strip the trailing usage sentinel — the drafted text goes into the input box.
-                // Impersonation runs on the PAID foreground model: its real cost counts toward
-                // the weekly budget like any other generation. (A batch draft has no sentinel;
-                // its cost was counted above.)
-                const impSentinel = extractUsageSentinel(generatedText);
-                generatedText = impSentinel.clean;
-                if (impSentinel.usage?.cost && impSentinel.usage.cost > 0) {
-                    useSettingsStore.getState().addWeeklySpend(impSentinel.usage.cost);
-                }
-                const final = normalizeCoT(generatedText, activeProvider);
-                if (!final.content.trim()) {
-                    notifyError(
-                        'Rédaction impossible',
-                        'Le modèle n’a renvoyé aucun texte. Votre brouillon est conservé.'
+                if (!batchDone) {
+                    generatedText = await readChatStream(
+                        await postChat(requestBody, controller.signal)
                     );
-                    return;
                 }
-                return final.content;
-            } catch (err) {
-                if (
-                    controller?.signal.aborted ||
-                    (err instanceof Error && err.name === 'AbortError')
-                ) {
-                    return;
-                }
-                console.error('Impersonation error:', err);
-                const detail =
-                    err instanceof Error && err.message
-                        ? err.message
-                        : 'Impossible de rédiger la réponse. Réessayez.';
-                notifyError('Rédaction impossible', detail);
+            } finally {
+                if (abortControllerRef.current === controller) abortControllerRef.current = null;
             }
+
+            // Strip the trailing usage sentinel — the drafted text goes into the input box.
+            // Impersonation runs on the PAID foreground model: its real cost counts toward
+            // the weekly budget like any other generation. (A batch draft has no sentinel;
+            // its cost was counted above.)
+            const impSentinel = extractUsageSentinel(generatedText);
+            generatedText = impSentinel.clean;
+            if (impSentinel.usage?.cost && impSentinel.usage.cost > 0) {
+                useSettingsStore.getState().addWeeklySpend(impSentinel.usage.cost);
+            }
+            const final = normalizeCoT(generatedText, activeProvider);
+            if (!final.content.trim()) {
+                notifyError(
+                    'Rédaction impossible',
+                    'Le modèle n’a renvoyé aucun texte. Votre brouillon est conservé.'
+                );
+                return;
+            }
+            return final.content;
         } catch (err) {
-            if (err instanceof Error && err.name === 'AbortError') return;
+            if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+                return;
+            }
             console.error('Impersonation error:', err);
             const detail =
                 err instanceof Error && err.message
