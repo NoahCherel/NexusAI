@@ -36,6 +36,8 @@ import { fetchCharacterDossier, fetchArcOutline } from '@/lib/ai/canon-retrieval
 import { populateCanonRoster, createCanonCharacter, proposeScenes } from '@/lib/ai/director';
 import { resolveConversationWork } from '@/lib/ai/canon-context';
 import { RelationshipPanel } from '@/components/chat/RelationshipPanel';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { notifyWriteError } from '@/components/ui/api-notification';
 import type { CanonDossier } from '@/types/canon';
 import type { ArcCompass, Conversation } from '@/types/chat';
 
@@ -54,6 +56,7 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
     const [search, setSearch] = useState('');
     const [isMobile, setIsMobile] = useState(false);
     const [arcOutlineText, setArcOutlineText] = useState('');
+    const [pendingDeleteName, setPendingDeleteName] = useState<string | null>(null);
 
     useEffect(() => {
         const check = () => setIsMobile(window.innerWidth < 1024);
@@ -196,22 +199,7 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
                             search={search}
                             onSearch={setSearch}
                             onSelect={setSelected}
-                            onDelete={async (name) => {
-                                await deleteCanonDossier(work, name);
-                                // Keep the card's `canonCast` in sync — otherwise the deleted
-                                // name lingers there and re-leaks into "more persos" exclusion
-                                // lists, prompt injection, and other code paths that read it.
-                                if (character.canonCast?.length) {
-                                    const next = character.canonCast.filter(
-                                        (n) => n.toLowerCase() !== name.toLowerCase()
-                                    );
-                                    if (next.length !== character.canonCast.length) {
-                                        await updateCharacter(character.id, { canonCast: next });
-                                    }
-                                }
-                                if (selected === name) setSelected(null);
-                                await reload();
-                            }}
+                            onDelete={(name) => setPendingDeleteName(name)}
                             onAdd={() => setSelected('__new__')}
                         />
                     )}
@@ -327,6 +315,49 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
                     )}
                 </div>
             </div>
+
+            <ConfirmDialog
+                open={pendingDeleteName !== null}
+                onOpenChange={(open) => {
+                    if (!open) setPendingDeleteName(null);
+                }}
+                title={
+                    pendingDeleteName
+                        ? `Supprimer la fiche de ${pendingDeleteName} ?`
+                        : 'Supprimer cette fiche ?'
+                }
+                description={
+                    work
+                        ? `Cette fiche est partagée par toutes vos cartes de l'œuvre « ${work} ».`
+                        : 'Cette fiche sera supprimée définitivement.'
+                }
+                confirmLabel="Supprimer"
+                destructive
+                onConfirm={() => {
+                    const name = pendingDeleteName;
+                    if (!name) return;
+                    void (async () => {
+                        try {
+                            await deleteCanonDossier(work, name);
+                            // Keep the card's `canonCast` in sync — otherwise the deleted
+                            // name lingers there and re-leaks into "more persos" exclusion
+                            // lists, prompt injection, and other code paths that read it.
+                            if (character.canonCast?.length) {
+                                const next = character.canonCast.filter(
+                                    (n) => n.toLowerCase() !== name.toLowerCase()
+                                );
+                                if (next.length !== character.canonCast.length) {
+                                    await updateCharacter(character.id, { canonCast: next });
+                                }
+                            }
+                            if (selected === name) setSelected(null);
+                            await reload();
+                        } catch (err) {
+                            notifyWriteError(err);
+                        }
+                    })();
+                }}
+            />
         </div>
     );
 }

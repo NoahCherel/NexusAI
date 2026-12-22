@@ -25,14 +25,8 @@ import {
 import { LorebookCategory, type LorebookEntry, type Lorebook } from '@/types/character';
 import { useNotificationStore } from '@/components/ui/api-notification';
 import { cn } from '@/lib/utils';
-import {
-    Dialog,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-    DialogDescription,
-    DialogFooter,
-} from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { findEntryIndex } from '@/lib/lorebook-entry-index';
 
 type LorebookScope = 'world' | 'card';
 
@@ -56,8 +50,7 @@ function revealField(el: HTMLElement): void {
 export function LorebookEditor({ onClose }: { onClose: () => void }) {
     useMobileViewport();
 
-    const { activeLorebook, addEntry, updateEntry, deleteEntry, updateLorebook } =
-        useLorebookStore();
+    const { activeLorebook, addEntry, updateEntry, updateLorebook } = useLorebookStore();
     const activeConversationId = useChatStore((s) => s.activeConversationId);
     const activeConversation = useChatStore((s) =>
         s.conversations.find((c) => c.id === s.activeConversationId)
@@ -74,7 +67,10 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
     const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [chipInput, setChipInput] = useState('');
-    const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+    const [pendingDelete, setPendingDelete] = useState<{
+        scope: LorebookScope;
+        entry: LorebookEntry;
+    } | null>(null);
     const [isSummarizing, setIsSummarizing] = useState(false);
 
     const lorebooksDisabled = activePreset?.useLorebooks === false;
@@ -144,18 +140,55 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
         setChipInput('');
     };
 
-    const handleDeleteEntry = (index: number) => {
-        if (scope === 'world') {
-            if (!activeConversationId) return;
-            const nextList = worldEntries.filter((_, i) => i !== index);
-            setWorldEntries(activeConversationId, nextList);
-        } else {
-            deleteEntry(index);
+    const handleConfirmDelete = () => {
+        if (!pendingDelete) return;
+        const { scope: targetScope, entry: targetEntry } = pendingDelete;
+
+        if (targetScope === 'world') {
+            const chatState = useChatStore.getState();
+            const convId = chatState.activeConversationId;
+            const freshConv = chatState.conversations.find((c) => c.id === convId);
+            const freshList = freshConv?.worldEntries ?? [];
+            const idx = findEntryIndex(freshList, targetEntry);
+            if (!convId || idx === -1) {
+                notify('Cette entrée vient de changer. Réessayez.', 'error');
+                return;
+            }
+            const previouslySelected = scope === 'world' ? selectedEntry : null;
+            const wasSelected =
+                previouslySelected !== null && findEntryIndex(freshList, previouslySelected) === idx;
+            const nextList = freshList.filter((_, i) => i !== idx);
+            chatState.setWorldEntries(convId, nextList);
+            if (scope === 'world' && previouslySelected) {
+                if (wasSelected) {
+                    setSelectedIndex(null);
+                } else {
+                    const nextSelected = findEntryIndex(nextList, previouslySelected);
+                    setSelectedIndex(nextSelected === -1 ? null : nextSelected);
+                }
+            }
+            return;
         }
-        if (selectedIndex === index) {
-            setSelectedIndex(null);
-        } else if (selectedIndex !== null && selectedIndex > index) {
-            setSelectedIndex(selectedIndex - 1);
+
+        const lorebookState = useLorebookStore.getState();
+        const freshList = lorebookState.activeLorebook?.entries ?? [];
+        const idx = findEntryIndex(freshList, targetEntry);
+        if (idx === -1) {
+            notify('Cette entrée vient de changer. Réessayez.', 'error');
+            return;
+        }
+        const previouslySelected = scope === 'card' ? selectedEntry : null;
+        const wasSelected =
+            previouslySelected !== null && findEntryIndex(freshList, previouslySelected) === idx;
+        const nextList = freshList.filter((_, i) => i !== idx);
+        lorebookState.deleteEntry(idx);
+        if (scope === 'card' && previouslySelected) {
+            if (wasSelected) {
+                setSelectedIndex(null);
+            } else {
+                const nextSelected = findEntryIndex(nextList, previouslySelected);
+                setSelectedIndex(nextSelected === -1 ? null : nextSelected);
+            }
         }
     };
 
@@ -513,7 +546,7 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
                                     aria-label="Supprimer l'entrée"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        handleDeleteEntry(index);
+                                        setPendingDelete({ scope, entry });
                                     }}
                                 >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -577,7 +610,9 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
                                     variant="ghost"
                                     size="sm"
                                     className="h-9 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5"
-                                    onClick={() => setConfirmDeleteOpen(true)}
+                                    onClick={() =>
+                                        setPendingDelete({ scope, entry: selectedEntry })
+                                    }
                                 >
                                     <Trash2 className="w-3.5 h-3.5" />
                                     Supprimer
@@ -829,31 +864,21 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
                 </div>
             </div>
 
-            {/* Confirm Delete Dialog */}
-            <Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
-                <DialogContent className="sm:max-w-[400px]">
-                    <DialogHeader>
-                        <DialogTitle>Supprimer cette entrée ?</DialogTitle>
-                        <DialogDescription>
-                            Cette entrée sera retirée définitivement.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter className="gap-2">
-                        <Button variant="ghost" onClick={() => setConfirmDeleteOpen(false)}>
-                            Annuler
-                        </Button>
-                        <Button
-                            variant="destructive"
-                            onClick={() => {
-                                if (selectedIndex !== null) handleDeleteEntry(selectedIndex);
-                                setConfirmDeleteOpen(false);
-                            }}
-                        >
-                            Supprimer
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ConfirmDialog
+                open={pendingDelete !== null}
+                onOpenChange={(open) => {
+                    if (!open) setPendingDelete(null);
+                }}
+                title={
+                    pendingDelete
+                        ? `Supprimer « ${entryDisplayTitle(pendingDelete.entry)} » ?`
+                        : 'Supprimer cette entrée ?'
+                }
+                description="Cette entrée sera retirée définitivement."
+                confirmLabel="Supprimer"
+                destructive
+                onConfirm={handleConfirmDelete}
+            />
         </div>
     );
 }

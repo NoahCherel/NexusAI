@@ -32,10 +32,13 @@ import {
     DialogFooter,
 } from '@/components/ui/dialog';
 import { loadRagDataByConversation } from '@/lib/rag-data-loader';
+import { describeSummaryDelete } from '@/lib/summary-delete-copy';
 import type { MemorySummary } from '@/types/rag';
 import { getConversationPersona } from '@/hooks/useConversationPersona';
 import { useSettingsStore } from '@/stores/settings-store';
 import { decryptApiKey } from '@/lib/crypto';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { notifyWriteError } from '@/components/ui/api-notification';
 
 interface MemoryPanelProps {
     isOpen: boolean;
@@ -75,6 +78,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
     const [summaryEditValue, setSummaryEditValue] = useState('');
     const [regeneratingSummaryId, setRegeneratingSummaryId] = useState<string | null>(null);
     const [expandedSummaryIds, setExpandedSummaryIds] = useState<Set<string>>(new Set());
+    const [pendingDeleteSummary, setPendingDeleteSummary] = useState<MemorySummary | null>(null);
 
     // Style Guard state
     const [styleSuggestions, setStyleSuggestions] = useState<string[]>([]);
@@ -272,7 +276,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
             await deleteSummary(summaryId);
             setSummaries((prev) => prev.filter((s) => s.id !== summaryId));
         } catch (err) {
-            console.error('[MemoryPanel] Failed to delete summary:', err);
+            notifyWriteError(err);
         }
     };
 
@@ -1154,8 +1158,8 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                                                                         className="h-6 w-6 ml-auto opacity-60 hover:opacity-100 hover:bg-destructive/10"
                                                                         title="Supprimer"
                                                                         onClick={() =>
-                                                                            handleDeleteSummary(
-                                                                                summary.id
+                                                                            setPendingDeleteSummary(
+                                                                                summary
                                                                             )
                                                                         }
                                                                     >
@@ -1231,6 +1235,30 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                             </DialogFooter>
                         </DialogContent>
                     </Dialog>
+
+                    {/* Delete Confirmation Dialog (Summaries) */}
+                    {(() => {
+                        const copy = pendingDeleteSummary
+                            ? describeSummaryDelete(pendingDeleteSummary, summaries)
+                            : null;
+                        return (
+                            <ConfirmDialog
+                                open={pendingDeleteSummary !== null}
+                                onOpenChange={(open) => {
+                                    if (!open) setPendingDeleteSummary(null);
+                                }}
+                                title={copy?.title ?? 'Supprimer ce résumé ?'}
+                                description={copy?.description ?? ''}
+                                confirmLabel="Supprimer"
+                                destructive
+                                onConfirm={() => {
+                                    if (pendingDeleteSummary) {
+                                        void handleDeleteSummary(pendingDeleteSummary.id);
+                                    }
+                                }}
+                            />
+                        );
+                    })()}
 
                     {/* Reindex confirmation — a full rebuild destroys hand-written summaries, so
                     it must say how many before doing it. */}

@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { useSettingsStore } from '@/stores';
 import { DEFAULT_SYSTEM_PROMPT_TEMPLATE, DEFAULT_PRESETS, type APIPreset } from '@/types/preset';
 import { useNotificationStore } from '@/components/ui/api-notification';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { getModelReasoningInfo, resolveReasoningEffort } from '@/lib/ai/model-catalog';
 import {
     legacyReasoningSetting,
@@ -35,6 +36,7 @@ const REASONING_LABELS: Record<ReasoningSetting, string> = {
 export function PresetEditor() {
     const { addNotification, updateNotification } = useNotificationStore();
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
     const toast = {
         success: (message: string) => {
@@ -331,7 +333,7 @@ export function PresetEditor() {
                     <Button
                         variant="ghost"
                         size="icon"
-                        onClick={handleDeletePreset}
+                        onClick={() => setConfirmDeleteOpen(true)}
                         className="text-destructive hover:text-destructive hover:bg-destructive/10"
                         title="Supprimer le preset"
                     >
@@ -796,6 +798,16 @@ export function PresetEditor() {
                     </div>
                 </div>
             </div>
+
+            <ConfirmDialog
+                open={confirmDeleteOpen}
+                onOpenChange={setConfirmDeleteOpen}
+                title={`Supprimer le preset ${activePreset.name} ?`}
+                description="Cette action est irréversible."
+                confirmLabel="Supprimer"
+                destructive
+                onConfirm={handleDeletePreset}
+            />
         </div>
     );
 }

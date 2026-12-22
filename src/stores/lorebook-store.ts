@@ -102,11 +102,13 @@ export const useLorebookStore = create<LorebookState>()((set, get) => ({
 
         // Auto-persist to character's character_book
         if (characterId) {
-            import('@/stores/character-store').then(({ useCharacterStore }) => {
-                useCharacterStore.getState().updateCharacter(characterId, {
-                    character_book: updatedLorebook,
-                });
-            });
+            import('@/stores/character-store')
+                .then(({ useCharacterStore }) =>
+                    useCharacterStore.getState().updateCharacter(characterId, {
+                        character_book: updatedLorebook,
+                    })
+                )
+                .catch(notifyWriteError);
         }
     },
 
@@ -138,11 +140,13 @@ export const useLorebookStore = create<LorebookState>()((set, get) => ({
 
         // Auto-persist to character's character_book
         if (characterId) {
-            import('@/stores/character-store').then(({ useCharacterStore }) => {
-                useCharacterStore.getState().updateCharacter(characterId, {
-                    character_book: updatedLorebook,
-                });
-            });
+            import('@/stores/character-store')
+                .then(({ useCharacterStore }) =>
+                    useCharacterStore.getState().updateCharacter(characterId, {
+                        character_book: updatedLorebook,
+                    })
+                )
+                .catch(notifyWriteError);
         }
     },
 
