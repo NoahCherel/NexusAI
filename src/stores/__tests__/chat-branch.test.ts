@@ -88,6 +88,20 @@ describe('openBranch', () => {
         expect(useChatStore.getState().messages).toBe(main);
     });
 
+    it('opens a version that old data marks active although another one is shown', () => {
+        useChatStore.setState({
+            activeConversationId: 'conversation-1',
+            messages: [
+                message('u1', null, at(0), true, 1),
+                message('a1', 'u1', at(1), true, 2),
+                message('a2', 'u1', at(2), true, 2),
+            ],
+        });
+        expect(activeIds()).toEqual(['u1', 'a2']);
+        useChatStore.getState().openBranch('a1');
+        expect(activeIds()).toEqual(['u1', 'a1']);
+    });
+
     it('keeps the old messages without a parent that come before the branch', () => {
         useChatStore.setState({
             activeConversationId: 'conversation-1',

@@ -1117,10 +1117,12 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     openBranch: (messageId) =>
         set((state) => {
             const target = state.messages.find((m) => m.id === messageId);
-            if (!target || target.isActiveBranch) return state;
+            if (!target) return state;
             const messages = state.messages.filter(
                 (m) => m.conversationId === target.conversationId
             );
+            // Not `isActiveBranch`: old data can mark several versions active at once.
+            if (getActiveBranchPath(messages).some((m) => m.id === messageId)) return state;
             return {
                 messages: activatePath(
                     state.messages,

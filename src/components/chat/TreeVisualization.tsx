@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, GitBranch, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useChatStore, useSettingsStore } from '@/stores';
+import { getActiveBranchPath } from '@/stores/chat-store';
 import type { Message } from '@/types';
 import { cn } from '@/lib/utils';
 import { listForks } from '@/lib/branch-list';
@@ -62,13 +63,15 @@ export function TreeVisualization({ isOpen, onClose }: TreeVisualizationProps) {
     const userName = useSettingsStore(
         (s) => s.personas.find((p) => p.id === s.activePersonaId)?.name
     );
-    const forks = useMemo(
-        () =>
-            isOpen
-                ? listForks(allMessages.filter((m) => m.conversationId === activeConversationId))
-                : [],
-        [isOpen, allMessages, activeConversationId]
-    );
+    const { forks, shownIds } = useMemo(() => {
+        const messages = isOpen
+            ? allMessages.filter((m) => m.conversationId === activeConversationId)
+            : [];
+        return {
+            forks: listForks(messages),
+            shownIds: new Set(getActiveBranchPath(messages).map((m) => m.id)),
+        };
+    }, [isOpen, allMessages, activeConversationId]);
 
     // Build and Layout Tree
     const treeData = useMemo(() => {
@@ -314,7 +317,7 @@ export function TreeVisualization({ isOpen, onClose }: TreeVisualizationProps) {
                                     <button
                                         key={m.id}
                                         type="button"
-                                        aria-current={m.isActiveBranch ? 'true' : undefined}
+                                        aria-current={shownIds.has(m.id) ? 'true' : undefined}
                                         className="block w-full rounded-lg border bg-card/50 p-3 text-left aria-[current=true]:border-primary"
                                         onClick={() => {
                                             openBranch(m.id);
@@ -325,7 +328,7 @@ export function TreeVisualization({ isOpen, onClose }: TreeVisualizationProps) {
                                             Variante {i + 1} ·{' '}
                                             {m.speaker?.name ||
                                                 (m.role === 'user' ? 'Vous' : 'Personnage')}
-                                            {m.isActiveBranch && ' · affichée'}
+                                            {shownIds.has(m.id) && ' · affichée'}
                                         </span>
                                         <span className="line-clamp-3 break-words text-sm">
                                             {messageExcerpt(m.content, 200, userName) ||
