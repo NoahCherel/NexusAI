@@ -5,9 +5,11 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, GitBranch, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useChatStore } from '@/stores';
+import { useChatStore, useSettingsStore } from '@/stores';
 import type { Message } from '@/types';
 import { cn } from '@/lib/utils';
+import { listForks } from '@/lib/branch-list';
+import { messageExcerpt } from '@/lib/conversation-label';
 
 interface TreeVisualizationProps {
     isOpen: boolean;
@@ -32,7 +34,12 @@ interface TreeNode {
 }
 
 export function TreeVisualization({ isOpen, onClose }: TreeVisualizationProps) {
-    const { activeConversationId, messages: allMessages, navigateToMessage } = useChatStore();
+    const {
+        activeConversationId,
+        messages: allMessages,
+        navigateToMessage,
+        openBranch,
+    } = useChatStore();
 
     // Viewport State
     const [view, setView] = useState({ x: 0, y: 50, scale: 1 });
@@ -41,7 +48,6 @@ export function TreeVisualization({ isOpen, onClose }: TreeVisualizationProps) {
     const svgRef = useRef<SVGSVGElement>(null);
 
     const [showGraph, setShowGraph] = useState(false);
-    const [listLimit, setListLimit] = useState(80);
     const [isMobile, setIsMobile] = useState(false);
 
     useEffect(() => {
@@ -52,6 +58,17 @@ export function TreeVisualization({ isOpen, onClose }: TreeVisualizationProps) {
     }, []);
 
     const { NODE_WIDTH, NODE_HEIGHT, X_SPACING, Y_SPACING } = getConstants(isMobile);
+
+    const userName = useSettingsStore(
+        (s) => s.personas.find((p) => p.id === s.activePersonaId)?.name
+    );
+    const forks = useMemo(
+        () =>
+            isOpen
+                ? listForks(allMessages.filter((m) => m.conversationId === activeConversationId))
+                : [],
+        [isOpen, allMessages, activeConversationId]
+    );
 
     // Build and Layout Tree
     const treeData = useMemo(() => {
@@ -282,41 +299,42 @@ export function TreeVisualization({ isOpen, onClose }: TreeVisualizationProps) {
                             Retour
                         </Button>
                     </header>
-                    <div className="flex-1 overflow-y-auto p-3 space-y-2">
-                        {allMessages
-                            .filter(
-                                (m) =>
-                                    m.conversationId === activeConversationId && m.role !== 'system'
-                            )
-                            .sort(
-                                (a, b) =>
-                                    a.messageOrder - b.messageOrder ||
-                                    a.regenerationIndex - b.regenerationIndex
-                            )
-                            .slice(0, listLimit)
-                            .map((m) => (
-                                <button
-                                    className="block w-full text-left p-3 rounded-lg border bg-white/5"
-                                    key={m.id}
-                                    onClick={() => {
-                                        navigateToMessage(m.id);
-                                        onClose();
-                                    }}
-                                >
-                                    <span className="text-xs text-primary">
-                                        {m.speaker?.name ||
-                                            (m.role === 'user' ? 'Vous' : 'Personnage')}{' '}
-                                        · étape {m.messageOrder} · variante{' '}
-                                        {m.regenerationIndex + 1} {m.isActiveBranch && '· active'}
-                                    </span>
-                                    <span className="block line-clamp-3 text-sm">{m.content}</span>
-                                </button>
-                            ))}
-                        {allMessages.length > listLimit && (
-                            <Button onClick={() => setListLimit((n) => n + 80)}>
-                                Afficher plus
-                            </Button>
+                    <div className="flex-1 overflow-y-auto p-3 space-y-5">
+                        {forks.length === 0 && (
+                            <p className="py-10 text-center text-sm text-muted-foreground">
+                                Aucune variante. Utilisez « Régénérer » pour en créer une.
+                            </p>
                         )}
+                        {forks.map((fork) => (
+                            <section key={fork.key} className="space-y-2">
+                                <h3 className="text-sm font-semibold">
+                                    Étape {fork.step} · {fork.variants.length} variantes
+                                </h3>
+                                {fork.variants.map((m, i) => (
+                                    <button
+                                        key={m.id}
+                                        type="button"
+                                        aria-current={m.isActiveBranch ? 'true' : undefined}
+                                        className="block w-full rounded-lg border bg-card/50 p-3 text-left aria-[current=true]:border-primary"
+                                        onClick={() => {
+                                            openBranch(m.id);
+                                            onClose();
+                                        }}
+                                    >
+                                        <span className="block text-xs text-primary">
+                                            Variante {i + 1} ·{' '}
+                                            {m.speaker?.name ||
+                                                (m.role === 'user' ? 'Vous' : 'Personnage')}
+                                            {m.isActiveBranch && ' · affichée'}
+                                        </span>
+                                        <span className="line-clamp-3 break-words text-sm">
+                                            {messageExcerpt(m.content, 200, userName) ||
+                                                'Réponse vide'}
+                                        </span>
+                                    </button>
+                                ))}
+                            </section>
+                        ))}
                     </div>
                 </div>
             </EditorOverlay>

@@ -87,6 +87,10 @@ export interface Conversation {
     id: string;
     characterId: string;
     title: string;
+    /** Chosen by the user: shown as is, even when it looks like an automatic title. */
+    titleEdited?: boolean;
+    /** Last visible message in one line, for the discussion list. */
+    lastExcerpt?: string;
     // NOTE: legacy `worldState`/`worldStates` fields may still exist on persisted rows in
     // IndexedDB — they are simply ignored (the loader spreads the stored object).
     notes?: string[]; // Conversation-scoped persona notes/memories

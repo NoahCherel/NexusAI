@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { getActiveBranchPath } from '@/stores/chat-store';
+import { describe, expect, it, vi } from 'vitest';
+import { getActiveBranchPath, useChatStore } from '@/stores/chat-store';
 import type { Message } from '@/types';
+
+vi.mock('@/lib/db', () => ({ saveMessage: async () => {} }));
 
 const message = (
     id: string,
@@ -51,5 +53,55 @@ describe('getActiveBranchPath', () => {
         ];
 
         expect(getActiveBranchPath(messages).map((m) => m.id)).toEqual(['u1', 'a1', 'u2']);
+    });
+});
+
+describe('openBranch', () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+    const activeIds = () =>
+        useChatStore
+            .getState()
+            .getActiveBranchMessages('conversation-1')
+            .map((m) => m.id);
+    const main = Array.from({ length: 10 }, (_, i) =>
+        message(`m${i + 1}`, i ? `m${i}` : null, at(i), true, i + 1)
+    );
+
+    it('shows what follows the chosen version, and brings the whole story back', () => {
+        useChatStore.setState({
+            activeConversationId: 'conversation-1',
+            messages: [
+                ...main,
+                message('v4', 'm3', at(20), false, 4),
+                message('v5', 'v4', at(21), false, 5),
+            ],
+        });
+        useChatStore.getState().openBranch('v4');
+        expect(activeIds()).toEqual(['m1', 'm2', 'm3', 'v4', 'v5']);
+        useChatStore.getState().openBranch('m4');
+        expect(activeIds()).toEqual(main.map((m) => m.id));
+    });
+
+    it('changes nothing for the version already shown', () => {
+        useChatStore.setState({ activeConversationId: 'conversation-1', messages: main });
+        useChatStore.getState().openBranch('m4');
+        expect(useChatStore.getState().messages).toBe(main);
+    });
+
+    it('keeps the old messages without a parent that come before the branch', () => {
+        useChatStore.setState({
+            activeConversationId: 'conversation-1',
+            messages: [
+                message('u1', null, at(0), true, 1),
+                message('a1', null, at(1), true, 2),
+                message('u2', null, at(2), true, 3),
+                message('a2', 'u2', at(3), false, 4),
+                message('a3', 'u2', at(4), true, 4),
+            ],
+        });
+        useChatStore.getState().openBranch('a2');
+        expect(activeIds()).toEqual(['u1', 'a1', 'u2', 'a2']);
+        useChatStore.getState().navigateToSibling('a2', 'next');
+        expect(activeIds()).toEqual(['u1', 'a1', 'u2', 'a3']);
     });
 });

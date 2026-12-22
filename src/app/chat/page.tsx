@@ -9,6 +9,7 @@ import type { Message as CAMessage } from '@/types';
 import { ChatBubble, ChatInput, RelationshipPanel, ContextPreviewPanel } from '@/components/chat';
 import { ConversationPicker } from '@/components/chat/ConversationPicker';
 import { nextStick } from '@/lib/stick-to-bottom';
+import { conversationLabel, messageExcerpt } from '@/lib/conversation-label';
 import { useMobileViewport } from '@/hooks/useMobileViewport';
 import { startConversation } from '@/lib/start-conversation';
 import { getConversationsByCharacter } from '@/lib/db';
@@ -751,6 +752,25 @@ export default function ChatPage() {
         return { userNames, lastUserId, lastAssistantId };
     }, [messages, personas, activePersonaId]);
 
+    // Keep the excerpt of the discussion list up to date: on opening, on sending and once a
+    // reply is complete (never while it streams).
+    useEffect(() => {
+        if (!activeConversationId || isLoading || isSceneRunning) return;
+        const last = messages.findLast((m) => m.role !== 'system' && m.content.trim());
+        if (last?.conversationId !== activeConversationId) return;
+        const excerpt = messageExcerpt(
+            last.content,
+            undefined,
+            messagePresentation.userNames.get(last.id)
+        );
+        if (excerpt)
+            void useChatStore
+                .getState()
+                .setConversationExcerpt(activeConversationId, excerpt)
+                .catch(notifyWriteError);
+    }, [activeConversationId, isLoading, isSceneRunning, messages, messagePresentation]);
+    const activeConversation = conversations.find((c) => c.id === activeConversationId);
+
     if (!isMounted) {
         return null;
     }
@@ -770,8 +790,7 @@ export default function ChatPage() {
                                 <ChatHeader
                                     character={character}
                                     conversationTitle={
-                                        conversations.find((c) => c.id === activeConversationId)
-                                            ?.title
+                                        activeConversation && conversationLabel(activeConversation)
                                     }
                                     onBack={() => setMobileScreen('characters')}
                                     onOpenConversations={() => setConversationPickerOpen(true)}
@@ -1159,6 +1178,31 @@ export default function ChatPage() {
                     onSelect={(id) => {
                         setActiveConversation(id);
                         setConversationPickerOpen(false);
+                    }}
+                    onRename={(id, title) =>
+                        void useChatStore
+                            .getState()
+                            .renameConversation(id, title)
+                            .catch(notifyWriteError)
+                    }
+                    onDelete={(id) => {
+                        if (id === activeConversationId) handleStop();
+                        const isLast = !conversations.some(
+                            (c) => c.characterId === character.id && c.id !== id
+                        );
+                        if (isLast) {
+                            setConversationPickerOpen(false);
+                            if (window.innerWidth < 640) setMobileScreen('characters');
+                        }
+                        void useChatStore
+                            .getState()
+                            .removeConversation(id)
+                            .catch(() =>
+                                notifyError(
+                                    'Suppression impossible',
+                                    'La discussion n’a pas pu être supprimée. Réessayez.'
+                                )
+                            );
                     }}
                     onNew={() => {
                         setConversationPickerOpen(false);

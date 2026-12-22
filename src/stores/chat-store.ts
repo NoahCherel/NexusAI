@@ -15,6 +15,7 @@ import {
     getConversationsByCharacter,
     saveMessage,
     getConversationMessages,
+    deleteConversation,
     deleteMessagedb,
 } from '@/lib/db';
 import { useSettingsStore } from '@/stores/settings-store';
@@ -45,6 +46,10 @@ interface ChatState {
         characterName?: string
     ) => Promise<string>;
     setActiveConversation: (id: string | null) => void;
+    renameConversation: (id: string, title: string) => Promise<void>;
+    /** Delete a discussion and everything it owns; the most recent one left is opened. */
+    removeConversation: (id: string) => Promise<void>;
+    setConversationExcerpt: (id: string, excerpt: string) => Promise<void>;
     addMessage: (message: Message, persisted?: boolean) => void;
     commitUserMessage: (message: Message) => Promise<void>;
     updateMessage: (
@@ -88,6 +93,8 @@ interface ChatState {
     clearConversation: (conversationId: string) => void;
     navigateToSibling: (messageId: string, direction: 'prev' | 'next') => void;
     navigateToMessage: (messageId: string) => void;
+    /** Show this version of the story AND what follows it (`navigateToMessage` stops at it). */
+    openBranch: (messageId: string) => void;
     getMessageSiblingsInfo: (messageId: string) => { currentIndex: number; total: number };
     loadMessages: (conversationId: string) => Promise<void>;
 }
@@ -204,6 +211,29 @@ export const getActiveBranchPath = (messages: Message[]): Message[] => {
     return [...legacyFlatPrefix, ...path];
 };
 
+/** Make `path` the visible branch of its conversation and save the messages that changed. */
+const activatePath = (messages: Message[], path: Message[]): Message[] => {
+    const root = path[0];
+    if (!root) return messages;
+    const pathIds = new Set(path.map((m) => m.id));
+    const changed: Message[] = [];
+    const next = messages.map((m) => {
+        if (m.conversationId !== root.conversationId) return m;
+        // Old imports have no parent links: what comes before the root is still the story.
+        const isLegacyPrefix =
+            m.isActiveBranch && !m.parentId && m.messageOrder < root.messageOrder;
+        const isActiveBranch = pathIds.has(m.id) || isLegacyPrefix;
+        if (m.isActiveBranch === isActiveBranch) return m;
+        const updated = { ...m, isActiveBranch };
+        changed.push(updated);
+        return updated;
+    });
+    changed.forEach((m) =>
+        trackMessageWrite(m.conversationId, m.id, () => saveMessage(m)).catch(console.error)
+    );
+    return next;
+};
+
 /**
  * Load fencing. Every asynchronous read races against the user clicking another conversation:
  * IndexedDB reads settle out of order, so an older read could publish its messages *after* a
@@ -277,10 +307,14 @@ async function readStableMessages(conversationId: string): Promise<Message[]> {
 }
 let conversationsLoadGeneration = 0;
 let messagesLoadGeneration = 0;
+// Deleted during this session. A reply still being prepared would otherwise be written after
+// the deletion, and a list read already in flight would show the discussion again.
+const deletedConversations = new Set<string>();
 
 /** Test seam: drop any in-flight load so suites do not leak fences into each other. */
 export const __resetChatLoadFences = () => {
     localFields.clear();
+    deletedConversations.clear();
     messageWrites.clear();
     pendingConversationMessages.clear();
     messageRevisions.clear();
@@ -343,12 +377,13 @@ export const useChatStore = create<ChatState>()((set, get) => ({
             // Preserve EVERY persisted field (relationships, arc, rpJournal, scratchpad,
             // storyGuidance, notes, momentumNudge, …). The previous explicit
             // allow-list silently dropped all of these on reload even though they were saved.
-            const conversations: Conversation[] = convs.map((conv) => ({
+            const loaded: Conversation[] = convs.map((conv) => ({
                 ...conv,
                 ...localFields.get(conv.id),
                 createdAt: new Date(conv.createdAt),
                 updatedAt: new Date(conv.updatedAt),
             }));
+            let conversations = loaded.filter((c) => !deletedConversations.has(c.id));
 
             // Restore active conversation for this character if valid
             let activeConvId = get().activeConversationId;
@@ -382,6 +417,8 @@ export const useChatStore = create<ChatState>()((set, get) => ({
             // were reading (a click on another conversation). In that case keep what the newer
             // load selected and drop only our messages.
             const selectionIsStale = msgToken !== messagesLoadGeneration;
+            // Again: one may have been deleted while its messages were being read.
+            conversations = conversations.filter((c) => !deletedConversations.has(c.id));
             for (const conversation of conversations)
                 Object.assign(conversation, localFields.get(conversation.id));
             set(
@@ -470,6 +507,71 @@ export const useChatStore = create<ChatState>()((set, get) => ({
         }
     },
 
+    renameConversation: async (id, title) => {
+        const trimmed = title.trim();
+        const previous = get().conversations.find((c) => c.id === id);
+        if (!trimmed || !previous) return;
+        const apply = (fields: Pick<Conversation, 'title' | 'titleEdited'>) =>
+            set((state) => ({
+                conversations: state.conversations.map((c) =>
+                    c.id === id ? { ...c, ...fields } : c
+                ),
+            }));
+        const fields = { title: trimmed, titleEdited: true };
+        apply(fields);
+        try {
+            await queueConversationWrite(id, () => patchConversation(id, fields));
+        } catch (error) {
+            apply({ title: previous.title, titleEdited: previous.titleEdited });
+            throw error;
+        }
+    },
+
+    removeConversation: async (id) => {
+        const conversation = get().conversations.find((c) => c.id === id);
+        if (!conversation) return;
+        const { characterId } = conversation;
+        deletedConversations.add(id);
+
+        const conversations = get().conversations.filter((c) => c.id !== id);
+        set({ conversations });
+        if (get().activeConversationId === id) {
+            messagesLoadGeneration++; // a read of its messages must not publish any more
+            const next = conversations
+                .filter((c) => c.characterId === characterId)
+                .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))[0];
+            get().setActiveConversation(next?.id ?? null);
+        }
+
+        try {
+            await metadataWrites.get(id);
+            await Promise.all([...(pendingConversationMessages.get(id) ?? [])]);
+            await deleteConversation(id);
+        } catch (error) {
+            deletedConversations.delete(id);
+            await get().loadConversations(characterId);
+            throw error;
+        }
+        localFields.delete(id);
+        if (typeof window !== 'undefined') {
+            const key = `nexusai_active_conv_${characterId}`;
+            if (localStorage.getItem(key) === id) localStorage.removeItem(key);
+        }
+    },
+
+    // In the store AND the database: many actions save the whole row from the store, and
+    // would erase an excerpt known only to the database.
+    setConversationExcerpt: async (id, excerpt) => {
+        const conversation = get().conversations.find((c) => c.id === id);
+        if (!conversation || conversation.lastExcerpt === excerpt) return;
+        set((state) => ({
+            conversations: state.conversations.map((c) =>
+                c.id === id ? { ...c, lastExcerpt: excerpt } : c
+            ),
+        }));
+        await queueConversationWrite(id, () => patchConversation(id, { lastExcerpt: excerpt }));
+    },
+
     commitUserMessage: async (message) => {
         const messages = get().messages;
         const parent = messages.find((m) => m.id === message.parentId);
@@ -505,6 +607,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
         }));
     },
     addMessage: (message, persisted = false) => {
+        if (deletedConversations.has(message.conversationId)) return;
         // Calculate messageOrder and regenerationIndex
         const state = get();
         const messages = state.messages.filter((m) => m.conversationId === message.conversationId);
@@ -1003,31 +1106,27 @@ export const useChatStore = create<ChatState>()((set, get) => ({
             const messagesInConversation = state.messages.filter(
                 (m) => m.conversationId === currentMsg.conversationId
             );
-            const targetPathIds = new Set(
-                getBranchPathThroughMessage(messagesInConversation, targetMsg).map((m) => m.id)
+            return {
+                messages: activatePath(
+                    state.messages,
+                    getBranchPathThroughMessage(messagesInConversation, targetMsg)
+                ),
+            };
+        }),
+
+    openBranch: (messageId) =>
+        set((state) => {
+            const target = state.messages.find((m) => m.id === messageId);
+            if (!target || target.isActiveBranch) return state;
+            const messages = state.messages.filter(
+                (m) => m.conversationId === target.conversationId
             );
-
-            const newMessages = state.messages.map((m) => {
-                if (m.conversationId !== currentMsg.conversationId) return m;
-                const shouldBeActive = targetPathIds.has(m.id);
-                if (m.isActiveBranch !== shouldBeActive) {
-                    return { ...m, isActiveBranch: shouldBeActive };
-                }
-                return m;
-            });
-
-            // Persist all changed messages to DB
-            const changedMessages = newMessages.filter((newMsg, idx) => {
-                const oldMsg = state.messages[idx];
-                return oldMsg && oldMsg.isActiveBranch !== newMsg.isActiveBranch;
-            });
-            changedMessages.forEach((msg) =>
-                trackMessageWrite(msg.conversationId, msg.id, () => saveMessage(msg)).catch(
-                    console.error
-                )
-            );
-
-            return { messages: newMessages };
+            return {
+                messages: activatePath(
+                    state.messages,
+                    getBranchPathThroughMessage(messages, target)
+                ),
+            };
         }),
 
     navigateToMessage: (messageId) =>
@@ -1035,36 +1134,9 @@ export const useChatStore = create<ChatState>()((set, get) => ({
             const targetMessage = state.messages.find((m) => m.id === messageId);
             if (!targetMessage) return state;
 
-            // 1. Identify valid path (ancestors + target)
-            const pathIds = new Set<string>();
-            let iterator: Message | undefined = targetMessage;
-            while (iterator) {
-                pathIds.add(iterator.id);
-                iterator = state.messages.find((m) => m.id === iterator?.parentId);
-            }
-
-            // 2. Update branch flags
-            const newMessages = state.messages.map((m) => {
-                if (m.conversationId !== targetMessage.conversationId) return m;
-                const shouldBeActive = pathIds.has(m.id);
-                if (m.isActiveBranch !== shouldBeActive) {
-                    return { ...m, isActiveBranch: shouldBeActive };
-                }
-                return m;
-            });
-
-            // Persist all changed messages to DB
-            const changedMessages = newMessages.filter((newMsg, idx) => {
-                const oldMsg = state.messages[idx];
-                return oldMsg && oldMsg.isActiveBranch !== newMsg.isActiveBranch;
-            });
-            changedMessages.forEach((msg) =>
-                trackMessageWrite(msg.conversationId, msg.id, () => saveMessage(msg)).catch(
-                    console.error
-                )
-            );
-
-            return { messages: newMessages };
+            return {
+                messages: activatePath(state.messages, getMessagePath(state.messages, messageId)),
+            };
         }),
 
     // Selectors
