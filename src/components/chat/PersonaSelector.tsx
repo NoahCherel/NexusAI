@@ -19,6 +19,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { ChevronUp, Plus, Trash2, Search, User, Check, X, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { displayInitial } from '@/lib/display-initial';
 import { useNotificationStore } from '@/components/ui/api-notification';
 
 /** In-app toast (sonner's <Toaster/> is never mounted — use the real notification system). */
@@ -117,13 +118,40 @@ export function PersonaSelector() {
     };
 
     const handleSave = () => {
-        if (!editingPersona || !editingPersona.name.trim() || !editingPersona.id) return;
+        if (!editingPersona?.id) return;
+
+        const saved = useSettingsStore
+            .getState()
+            .personas.find((p) => p.id === editingPersona.id);
+        if (!saved) return;
+
+        const trimmedName = editingPersona.name.trim();
+        const nextName = trimmedName || saved.name;
+        if (editingPersona.name !== nextName) {
+            setEditingPersona((prev) => (prev ? { ...prev, name: nextName } : null));
+        }
+
+        const nextDisplayName = editingPersona.displayName?.trim() || '';
+        const nextBio = editingPersona.bio;
+        const nextAvatar = editingPersona.avatar;
+
+        const savedDisplayName = saved.displayName?.trim() || '';
+        const savedBio = saved.bio || '';
+        const savedAvatar = saved.avatar || '';
+
+        const hasChanged =
+            nextName !== saved.name ||
+            nextDisplayName !== savedDisplayName ||
+            nextBio !== savedBio ||
+            nextAvatar !== savedAvatar;
+
+        if (!hasChanged) return;
 
         updatePersona(editingPersona.id, {
-            name: editingPersona.name.trim(),
-            displayName: editingPersona.displayName?.trim(),
-            bio: editingPersona.bio,
-            avatar: editingPersona.avatar,
+            name: nextName,
+            displayName: nextDisplayName,
+            bio: nextBio,
+            avatar: nextAvatar,
         });
         notify('Persona enregistré avec succès');
     };
@@ -163,7 +191,7 @@ export function PersonaSelector() {
                 <Avatar className="h-5 w-5 border border-border/50 shrink-0">
                     <AvatarImage src={displayAvatar} className="object-cover" />
                     <AvatarFallback className="text-[9px] bg-primary/10 text-primary">
-                        {displayName[0].toUpperCase()}
+                        {displayInitial(displayName)}
                     </AvatarFallback>
                 </Avatar>
                 <span className="sm:hidden flex flex-col min-w-0">
@@ -288,7 +316,7 @@ export function PersonaSelector() {
                                                                 : 'bg-primary/10 text-primary'
                                                         )}
                                                     >
-                                                        {persona.name[0].toUpperCase()}
+                                                        {displayInitial(persona.name)}
                                                     </AvatarFallback>
                                                 </Avatar>
                                                 <div className="flex flex-col min-w-0 flex-1 pr-2">
@@ -352,7 +380,7 @@ export function PersonaSelector() {
                                                     className="object-cover"
                                                 />
                                                 <AvatarFallback className="text-xl bg-primary/10 text-primary font-bold">
-                                                    {editingPersona.name[0].toUpperCase()}
+                                                    {displayInitial(editingPersona.name)}
                                                 </AvatarFallback>
                                             </Avatar>
                                         </div>
