@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,6 +9,9 @@ import { Save, User, FileText, MessageSquare, Tags, Sparkles, Folder } from 'luc
 import { useCharacterStore } from '@/stores/character-store';
 import { populateCanonRoster } from '@/lib/ai/director';
 import { listFolders } from '@/lib/character-folders';
+import { isFormDirty } from '@/lib/form-dirty';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { notifyWriteError } from '@/components/ui/api-notification';
 import type { CharacterCard } from '@/types';
 import {
     Dialog,
@@ -24,63 +27,90 @@ interface CharacterEditorProps {
     character?: CharacterCard | null; // null = create new, CharacterCard = edit existing
 }
 
+type CharacterFormData = {
+    name: string;
+    displayName: string;
+    folder: string;
+    description: string;
+    personality: string;
+    scenario: string;
+    first_mes: string;
+    mes_example: string;
+    system_prompt: string;
+    tags: string;
+    avatar: string;
+    work: string;
+};
+
+function formDataFromCharacter(character?: CharacterCard | null): CharacterFormData {
+    if (!character) {
+        return {
+            name: '',
+            displayName: '',
+            folder: '',
+            description: '',
+            personality: '',
+            scenario: '',
+            first_mes: '',
+            mes_example: '',
+            system_prompt: '',
+            tags: '',
+            avatar: '',
+            work: '',
+        };
+    }
+    return {
+        name: character.name || '',
+        displayName: character.displayName || '',
+        folder: character.folder || '',
+        description: character.description || '',
+        personality: character.personality || '',
+        scenario: character.scenario || '',
+        first_mes: character.first_mes || '',
+        mes_example: character.mes_example || '',
+        system_prompt: character.system_prompt || '',
+        tags: character.tags?.join(', ') || '',
+        avatar: character.avatar || '',
+        work: character.work || '',
+    };
+}
+
 export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorProps) {
     const { addCharacter, updateCharacter, characters } = useCharacterStore();
     const isEditing = !!character;
     const existingFolders = listFolders(characters);
 
-    const [formData, setFormData] = useState({
-        name: '',
-        displayName: '',
-        folder: '',
-        description: '',
-        personality: '',
-        scenario: '',
-        first_mes: '',
-        mes_example: '',
-        system_prompt: '',
-        tags: '',
-        avatar: '',
-        work: '',
-    });
+    const [formData, setFormData] = useState<CharacterFormData>(() =>
+        formDataFromCharacter(character)
+    );
+    const initialFormDataRef = useRef<CharacterFormData>(formDataFromCharacter(character));
+    const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
     const [isSaving, setIsSaving] = useState(false);
 
-    // Populate form when editing
+    // Populate form when opening or switching to another character.
     useEffect(() => {
-        if (character) {
-            setFormData({
-                name: character.name || '',
-                displayName: character.displayName || '',
-                folder: character.folder || '',
-                description: character.description || '',
-                personality: character.personality || '',
-                scenario: character.scenario || '',
-                first_mes: character.first_mes || '',
-                mes_example: character.mes_example || '',
-                system_prompt: character.system_prompt || '',
-                tags: character.tags?.join(', ') || '',
-                avatar: character.avatar || '',
-                work: character.work || '',
-            });
-        } else {
-            // Reset for new character
-            setFormData({
-                name: '',
-                displayName: '',
-                folder: '',
-                description: '',
-                personality: '',
-                scenario: '',
-                first_mes: '',
-                mes_example: '',
-                system_prompt: '',
-                tags: '',
-                avatar: '',
-                work: '',
-            });
+        if (!isOpen) {
+            setConfirmDiscardOpen(false);
+            return;
         }
-    }, [character, isOpen]);
+        const snapshot = formDataFromCharacter(character);
+        initialFormDataRef.current = snapshot;
+        setFormData(snapshot);
+        setConfirmDiscardOpen(false);
+        // Intentionally depend on `character?.id` rather than the `character` object:
+        // background card updates (e.g. lorebook or canon roster writes) must not wipe
+        // in-progress edits or replace the initial snapshot compared by `isFormDirty`.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [character?.id, isOpen]);
+
+    const requestClose = () => {
+        if (isFormDirty(initialFormDataRef.current, formData)) {
+            setConfirmDiscardOpen(true);
+            return;
+        }
+        onClose();
+    };
 
     const handleSave = async () => {
         if (!formData.name.trim()) return;
@@ -161,13 +191,21 @@ export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorP
             }
 
             onClose();
+        } catch (err) {
+            notifyWriteError(err);
         } finally {
             setIsSaving(false);
         }
     };
 
     return (
-        <Dialog open={isOpen} onOpenChange={onClose}>
+        <>
+            <Dialog
+                open={isOpen}
+                onOpenChange={(open) => {
+                    if (!open) requestClose();
+                }}
+            >
             <DialogContent className="mobile-editor max-sm:translate-x-0 max-sm:translate-y-0 w-[calc(100vw-2rem)] max-w-2xl max-h-[90vh] p-0 overflow-hidden flex flex-col max-sm:w-screen max-sm:max-w-none max-sm:h-dvh max-sm:max-h-none max-sm:rounded-none max-sm:border-0 max-sm:top-0 max-sm:left-0 max-sm:translate-x-0 max-sm:translate-y-0">
                 <DialogHeader className="p-4 border-b bg-muted/30 shrink-0">
                     <div className="flex items-center justify-between">
@@ -435,7 +473,7 @@ export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorP
 
                 {/* Footer */}
                 <div className="p-4 border-t bg-muted/10 flex gap-2 shrink-0">
-                    <Button variant="ghost" className="flex-1" onClick={onClose}>
+                    <Button variant="ghost" className="flex-1" onClick={requestClose}>
                         Annuler
                     </Button>
                     <Button
@@ -449,5 +487,20 @@ export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorP
                 </div>
             </DialogContent>
         </Dialog>
+
+        <ConfirmDialog
+            open={confirmDiscardOpen}
+            onOpenChange={setConfirmDiscardOpen}
+            title="Quitter sans enregistrer ?"
+            description="Vos modifications non enregistrées seront perdues."
+            cancelLabel="Continuer l'édition"
+            confirmLabel="Quitter"
+            destructive
+            onConfirm={() => {
+                setConfirmDiscardOpen(false);
+                onClose();
+            }}
+        />
+    </>
     );
 }
