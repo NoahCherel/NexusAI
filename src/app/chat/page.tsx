@@ -858,14 +858,22 @@ export default function ChatPage() {
                             </div>
                         </div>
 
-                        {/* Input Area - Floating in immersive mode */}
+                        {/* Input Area */}
                         <motion.div
                             layout
                             className={`z-20 ${
                                 immersiveMode
-                                    ? 'absolute bottom-4 left-4 right-4 rounded-2xl glass-heavy shadow-2xl'
+                                    ? 'shrink-0 mx-2 mb-2 rounded-2xl glass-heavy shadow-2xl'
                                     : 'mobile-chat-composer p-4 border-t border-white/5 glass-heavy'
                             }`}
+                            style={
+                                immersiveMode
+                                    ? {
+                                          marginBottom:
+                                              'calc(0.5rem + env(safe-area-inset-bottom, 0px))',
+                                      }
+                                    : undefined
+                            }
                         >
                             <div
                                 className={`mx-auto w-full space-y-2 ${immersiveMode ? 'p-4 max-w-3xl' : 'max-w-4xl'}`}
@@ -927,6 +935,21 @@ export default function ChatPage() {
                                         onContextPreview={handleContextPreview}
                                     />
                                 )}
+                                {immersiveMode && (
+                                    <div className="flex justify-end">
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-11 px-3 bg-background/90 border text-xs"
+                                            onClick={() =>
+                                                useSettingsStore.getState().setImmersiveMode(false)
+                                            }
+                                            title="Quitter le mode immersif"
+                                        >
+                                            <span>Quitter le mode immersif</span>
+                                        </Button>
+                                    </div>
+                                )}
                                 <ChatInput
                                     key={activeConversationId}
                                     draftText={
@@ -958,21 +981,6 @@ export default function ChatPage() {
                                             : `Message pour ${character.name}…`
                                     }
                                 />
-                                {immersiveMode && (
-                                    <div className="absolute top-2 right-2">
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-11 w-auto px-3 bg-background/90 border"
-                                            onClick={() =>
-                                                useSettingsStore.getState().setImmersiveMode(false)
-                                            }
-                                            title="Quitter le mode immersif"
-                                        >
-                                            <span>Quitter le mode immersif</span>
-                                        </Button>
-                                    </div>
-                                )}
                             </div>
                         </motion.div>
                     </>
