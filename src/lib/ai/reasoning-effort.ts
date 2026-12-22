@@ -85,6 +85,22 @@ export function clampReasoningEffort(
     return wanted;
 }
 
+/**
+ * Levels worth offering for a model: exactly those the app would send unchanged. The current
+ * setting stays listed even when the model adjusts it, so the control never looks empty.
+ */
+export function effortOptions(
+    info: ModelReasoningInfo | null | undefined,
+    current: ReasoningSetting
+): ReasoningSetting[] {
+    return [
+        'auto',
+        ...REASONING_EFFORTS.filter(
+            (effort) => effort === current || clampReasoningEffort(effort, info) === effort
+        ),
+    ];
+}
+
 /** Parse a persisted or imported reasoning setting (`'min'` maps to `'minimal'`). */
 export function parseReasoningSetting(value: unknown): ReasoningSetting | undefined {
     if (typeof value !== 'string') return undefined;

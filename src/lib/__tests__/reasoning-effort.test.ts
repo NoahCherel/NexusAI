@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     clampReasoningEffort,
+    effortOptions,
     legacyReasoningSetting,
     normalizeNanoGptReasoning,
     normalizeOpenRouterReasoning,
@@ -156,5 +157,41 @@ describe('normalizeNanoGptReasoning', () => {
                 reasoning_efforts: ['bogus'],
             })
         ).toEqual({});
+    });
+});
+
+describe('effortOptions', () => {
+    it('offers every level but none when the model is unknown', () => {
+        expect(effortOptions(undefined, 'auto')).toEqual([
+            'auto',
+            ...REASONING_EFFORTS.filter((e) => e !== 'none'),
+        ]);
+    });
+
+    it('offers only auto for a model that does not reason', () => {
+        expect(effortOptions(null, 'auto')).toEqual(['auto']);
+    });
+
+    it('follows the levels listed by the model', () => {
+        expect(effortOptions({ efforts: ['low', 'high'] }, 'auto')).toEqual([
+            'auto',
+            'low',
+            'high',
+        ]);
+    });
+
+    it('offers none only when thinking can really be turned off', () => {
+        expect(effortOptions({ mandatory: false }, 'auto')).toContain('none');
+        expect(effortOptions({ mandatory: true }, 'auto')).not.toContain('none');
+        expect(effortOptions({}, 'auto')).not.toContain('none');
+    });
+
+    it('keeps the current setting even when the model refuses it', () => {
+        expect(effortOptions({ efforts: ['low', 'high'] }, 'max')).toEqual([
+            'auto',
+            'low',
+            'high',
+            'max',
+        ]);
     });
 });

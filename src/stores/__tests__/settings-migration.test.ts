@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { SETTINGS_KEY } from '@/lib/settings-storage';
 import { migrateSettings, useSettingsStore } from '@/stores/settings-store';
 
 describe('settings persistence migrations', () => {
@@ -48,5 +49,26 @@ describe('settings persistence migrations', () => {
 
     it('defaults the flex tier to off', () => {
         expect(useSettingsStore.getInitialState().useFlexTier).toBe(false);
+    });
+
+    it('loads a v4 store saved before favourites existed with empty lists', async () => {
+        const rows = new Map([
+            [SETTINGS_KEY, JSON.stringify({ version: 4, state: { activeModel: 'x/y' } })],
+        ]);
+        const storage = {
+            getItem: (key: string) => rows.get(key) ?? null,
+            setItem: (key: string, value: string) => void rows.set(key, value),
+            removeItem: (key: string) => void rows.delete(key),
+        };
+        vi.stubGlobal('localStorage', storage);
+        vi.stubGlobal('window', { localStorage: storage });
+        vi.resetModules();
+        const { useSettingsStore: reloaded } = await import('@/stores/settings-store');
+        vi.unstubAllGlobals();
+        expect(reloaded.getState()).toMatchObject({
+            activeModel: 'x/y',
+            favoriteModels: [],
+            recentModels: [],
+        });
     });
 });

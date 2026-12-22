@@ -6,6 +6,7 @@ import { DEFAULT_PRESETS } from '@/types/preset';
 import type { RPEngine } from '@/types/engine';
 import { IMMERSIVE_NEXUS_KEY, getEngineById } from '@/lib/ai/rp-engine';
 import type { Provider } from '@/lib/ai/providers';
+import { pushRecentModel, sameModel, type ModelRef } from '@/lib/model-list';
 import {
     legacyReasoningSetting,
     type ModelReasoningInfo,
@@ -80,6 +81,9 @@ interface SettingsState {
     // NanoGPT subscription models, fetched dynamically from the user's subscription
     // (GET /api/subscription/v1/models). Empty until a valid NanoGPT key is saved.
     nanogptModels: CustomModel[];
+    /** Starred models, and the last ones used (most recent first): the AI panel's short list. */
+    favoriteModels: ModelRef[];
+    recentModels: ModelRef[];
     temperature: number;
     reasoningEffort: ReasoningSetting;
     // OpenRouter flex service tier (service_tier: 'flex'): half price, slower capacity on
@@ -148,6 +152,9 @@ interface SettingsState {
     removeApiKey: (provider: string) => void;
     setActiveProvider: (provider: Provider) => void;
     setActiveModel: (model: string) => void;
+    /** Provider and model change together: one without the other routes to the wrong API. */
+    selectModel: (ref: ModelRef) => void;
+    toggleFavoriteModel: (ref: ModelRef) => void;
     addCustomModel: (model: CustomModel) => void;
     removeCustomModel: (id: string) => void;
     setNanogptModels: (models: CustomModel[]) => void;
@@ -261,6 +268,8 @@ export const useSettingsStore = create<SettingsState>()(
             activeModel: 'openrouter/free',
             customModels: [],
             nanogptModels: [],
+            favoriteModels: [],
+            recentModels: [],
             temperature: 0.8,
             reasoningEffort: 'auto',
             useFlexTier: false,
@@ -305,6 +314,24 @@ export const useSettingsStore = create<SettingsState>()(
 
             setActiveProvider: (provider) => set({ activeProvider: provider }),
             setActiveModel: (model) => set({ activeModel: model }),
+            selectModel: ({ provider, modelId }) =>
+                set((state) => ({
+                    activeProvider: provider,
+                    activeModel: modelId,
+                    recentModels: pushRecentModel(
+                        state.recentModels,
+                        { provider, modelId },
+                        { provider: state.activeProvider, modelId: state.activeModel }
+                    ),
+                })),
+            toggleFavoriteModel: ({ provider, modelId }) =>
+                set((state) => ({
+                    favoriteModels: state.favoriteModels.some((f) =>
+                        sameModel(f, { provider, modelId })
+                    )
+                        ? state.favoriteModels.filter((f) => !sameModel(f, { provider, modelId }))
+                        : [...state.favoriteModels, { provider, modelId }],
+                })),
 
             addCustomModel: (model) =>
                 set((state) => ({
