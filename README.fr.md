@@ -5,7 +5,7 @@
 <br />
 
 **Une app de roleplay pour les longues histoires à plusieurs personnages.**<br />
-Apporte tes cartes de personnages et ta clé API. Tes histoires restent sur ton appareil.
+Fonctionne avec tes cartes de personnages et ta clé API. Les histoires sont enregistrées sur ton appareil.
 
 [![CI](https://github.com/NoahCherel/NexusAI/actions/workflows/ci.yml/badge.svg)](https://github.com/NoahCherel/NexusAI/actions/workflows/ci.yml)
 [![Licence : MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
@@ -13,7 +13,7 @@ Apporte tes cartes de personnages et ta clé API. Tes histoires restent sur ton 
 ![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-iPhone%20%26%20Android-5a0fc8)
 
-[**Essayer en ligne**](https://nexus-ai-ecru-xi.vercel.app) · [**Lancer chez toi**](#essayer) · [**Fonctionnalités**](#fonctionnalités) · [English](README.md)
+[**Fonctionnalités**](#fonctionnalités) · [**Installation**](#installation) · [English](README.md)
 
 </div>
 
@@ -26,8 +26,8 @@ qui décrivent un univers entier.
 - **Elle se souvient.** Les anciens messages sont condensés en résumés que tu peux lire et
   modifier, au lieu de disparaître quand le modèle manque de contexte.
 - **Elle bifurque.** Chaque réponse régénérée est gardée. Une carte montre où ton histoire s'est
-  séparée, et tu peux reprendre n'importe quelle
-  version.
+  séparée, et tu peux reprendre
+  n'importe quelle version.
 - **Elle reste fidèle aux personnages.** Pour une carte tirée d'une œuvre, les faits sur ses
   personnages sont rangés à part de ce qui se passe dans _ton_ histoire : l'un n'écrase jamais
   l'autre.
@@ -38,31 +38,26 @@ qui décrivent un univers entier.
 
 <table>
 <tr>
-<td width="33%" align="center" valign="top"><img src="Docs/images/chat.webp" alt="Discussion avec la narration en italique et les dialogues en texte droit" /><br /><b>Discussion</b><br />La narration et les dialogues se distinguent. Jetons et coût sous chaque réponse.</td>
+<td width="33%" align="center" valign="top"><img src="Docs/images/chat.webp" alt="Discussion avec la narration en italique et les dialogues en texte droit" /><br /><b>Discussion</b><br />La narration et les dialogues se distinguent. Les jetons sous chaque réponse, et le coût avec OpenRouter.</td>
 <td width="33%" align="center" valign="top"><img src="Docs/images/branches.webp" alt="Carte des branches : une ligne violette pour l'histoire affichée, avec les autres versions sur le côté" /><br /><b>Carte des branches</b><br />Suis la ligne violette. Ouvre n'importe quelle autre version, même s'il y en a beaucoup.</td>
 <td width="33%" align="center" valign="top"><img src="Docs/images/memory.webp" alt="Écran Mémoire avec un arc déplié en sections" /><br /><b>Mémoire</b><br />Les arcs contiennent des sections, elles-mêmes faites de fragments. Tout est modifiable.</td>
 </tr>
 <tr>
 <td width="33%" align="center" valign="top"><img src="Docs/images/model-picker.webp" alt="Panneau avec les niveaux d'effort et les modèles favoris" /><br /><b>Modèle et effort</b><br />Change de modèle ou d'effort en deux touches, avec tes favoris en premier.</td>
-<td width="33%" align="center" valign="top"><img src="Docs/images/relations.webp" alt="Écran Relations avec quatre jauges" /><br /><b>Relations</b><br />Confiance, affection, respect et attirance, dans chaque sens, avec la raison de chaque changement.</td>
+<td width="33%" align="center" valign="top"><img src="Docs/images/relations.webp" alt="Écran Relations avec quatre jauges" /><br /><b>Relations</b><br />Confiance, affection, respect et attirance, dans chaque sens, avec la raison quand l'IA en change une.</td>
 <td width="33%" align="center" valign="top"><img src="Docs/images/library.webp" alt="Bibliothèque de personnages avec un dossier" /><br /><b>Bibliothèque</b><br />Importe des cartes, range-les dans des dossiers, reprends où tu en étais.</td>
 </tr>
 </table>
 
 <sub>Histoire et portraits créés pour cette page. Ils ne sont pas fournis avec l'app.</sub>
 
-## Essayer
+## Installation
 
 **Il te faut** une clé API [OpenRouter](https://openrouter.ai/keys), NanoGPT ou OpenAI. Avec
 OpenRouter, tu peux commencer avec des modèles gratuits : l'app choisit son routeur gratuit par
 défaut.
 
-**En ligne.** Ouvre la [version en ligne](https://nexus-ai-ecru-xi.vercel.app) et suis l'écran de bienvenue : ajoute ta clé,
-importe un personnage, joue. Ta clé passe par ce serveur avant d'arriver au fournisseur : pour un
-usage régulier, [héberge ta propre copie](#héberger-ta-propre-instance). C'est gratuit avec
-l'offre hobby de Vercel.
-
-**Sur ton ordinateur.** Avec Node.js 22 (20 et plus fonctionnent) :
+Avec Node.js 22 (20 et plus fonctionnent) :
 
 ```bash
 git clone https://github.com/NoahCherel/NexusAI.git
@@ -172,10 +167,8 @@ créé.
 
 ## Héberger ta propre instance
 
-NexusAI tourne sur tout hébergeur Node qui gère Next.js. Sur **Vercel**, aucune
-configuration n'est nécessaire :
-
-[![Déployer avec Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FNoahCherel%2FNexusAI)
+NexusAI tourne sur tout hébergeur Node qui gère Next.js. Sur **Vercel** : fork le dépôt,
+importe-le et déploie, sans aucune configuration.
 
 - Les clés API sont chiffrées dans le navigateur, mais chaque requête passe par les routes
   serveur de ton déploiement avant d'arriver au fournisseur. Héberge ta propre instance plutôt
@@ -206,8 +199,8 @@ Ouvre ton instance dans Safari (iOS) ou Chrome (Android) et choisis **Sur l'écr
 ## Questions
 
 **C'est gratuit ?** L'app, oui. Tu paies ton fournisseur de modèles selon ton usage, ou rien avec
-des modèles gratuits. Le coût réel peut s'afficher sous chaque réponse, et tu peux fixer un budget
-hebdomadaire.
+des modèles gratuits. Avec OpenRouter, le coût réel peut s'afficher sous chaque réponse
+et un budget hebdomadaire peut être fixé.
 
 **Qui peut lire mes histoires ?** Elles sont enregistrées dans ton navigateur. Pour obtenir une
 réponse, les messages nécessaires passent par le serveur qui héberge l'app, puis par le fournisseur

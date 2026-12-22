@@ -5,7 +5,7 @@
 <br />
 
 **A roleplay app for long stories with a whole cast.**<br />
-Bring your character cards and your own API key. Your stories stay on your device.
+Works with your character cards and your own API key. Stories are stored on your device.
 
 [![CI](https://github.com/NoahCherel/NexusAI/actions/workflows/ci.yml/badge.svg)](https://github.com/NoahCherel/NexusAI/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -13,7 +13,7 @@ Bring your character cards and your own API key. Your stories stay on your devic
 ![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-iPhone%20%26%20Android-5a0fc8)
 
-[**Try it online**](https://nexus-ai-ecru-xi.vercel.app) · [**Run it locally**](#try-it) · [**Features**](#features) · [Français](README.fr.md)
+[**Features**](#features) · [**Installation**](#installation) · [Français](README.fr.md)
 
 </div>
 
@@ -39,29 +39,25 @@ world.
 
 <table>
 <tr>
-<td width="33%" align="center" valign="top"><img src="Docs/images/chat.webp" alt="Chat screen with narration in italics and dialogue in plain text" /><br /><b>Chat</b><br />Narration and dialogue are told apart. Tokens and cost show under each reply.</td>
+<td width="33%" align="center" valign="top"><img src="Docs/images/chat.webp" alt="Chat screen with narration in italics and dialogue in plain text" /><br /><b>Chat</b><br />Narration and dialogue are told apart. Tokens show under each reply, and the cost with OpenRouter.</td>
 <td width="33%" align="center" valign="top"><img src="Docs/images/branches.webp" alt="Branch map: a violet line for the story shown, with side branches" /><br /><b>Branch map</b><br />Follow the violet line. Open any other version, however many there are.</td>
 <td width="33%" align="center" valign="top"><img src="Docs/images/memory.webp" alt="Memory screen with an arc unfolding into sections" /><br /><b>Memory</b><br />Arcs hold sections, sections hold fragments. All of them can be edited.</td>
 </tr>
 <tr>
 <td width="33%" align="center" valign="top"><img src="Docs/images/model-picker.webp" alt="Panel with reasoning effort buttons and favourite models" /><br /><b>Model and effort</b><br />Change model or reasoning effort in two taps, with your favourites on top.</td>
-<td width="33%" align="center" valign="top"><img src="Docs/images/relations.webp" alt="Relationship screen with four gauges" /><br /><b>Relationships</b><br />Trust, affection, respect and attraction, each way, with the reason for every change.</td>
+<td width="33%" align="center" valign="top"><img src="Docs/images/relations.webp" alt="Relationship screen with four gauges" /><br /><b>Relationships</b><br />Trust, affection, respect and attraction, each way, with the reason when the AI changes one.</td>
 <td width="33%" align="center" valign="top"><img src="Docs/images/library.webp" alt="Character library with a folder of characters" /><br /><b>Library</b><br />Import cards, sort them into folders, pick up where you left off.</td>
 </tr>
 </table>
 
 <sub>Demo story and portraits made for this page. They are not included in the app.</sub>
 
-## Try it
+## Installation
 
 **You need** an API key from [OpenRouter](https://openrouter.ai/keys), NanoGPT or OpenAI. With
 OpenRouter you can start on free models: the app selects its free router by default.
 
-**On the web.** Open the [online version](https://nexus-ai-ecru-xi.vercel.app), then follow the welcome screen: add your key,
-import a character, play. Your key passes through that server on its way to the provider, so for
-regular use [deploy your own copy](#deploy-your-own). It is free on Vercel's hobby plan.
-
-**On your computer.** With Node.js 22 (20+ works):
+With Node.js 22 (20+ works):
 
 ```bash
 git clone https://github.com/NoahCherel/NexusAI.git
@@ -165,10 +161,8 @@ nothing. Every character, message and setting lives in the browser that created 
 
 ## Deploy your own
 
-NexusAI runs on any Node host that supports Next.js. On **Vercel**, no configuration is
-needed:
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FNoahCherel%2FNexusAI)
+NexusAI runs on any Node host that supports Next.js. On **Vercel**, fork the repository,
+import it and deploy: no configuration is needed.
 
 - API keys are stored encrypted in the browser, but each request passes through your
   deployment's server routes on its way to the provider. Host your own instance rather than
@@ -197,7 +191,7 @@ Open your instance in Safari (iOS) or Chrome (Android) and choose **Add to Home 
 ## Questions
 
 **Is it free?** The app is. You pay your model provider for what you use, or nothing on free
-models. The real cost can be shown under each reply, and you can set a weekly budget.
+models. With OpenRouter, the real cost can be shown under each reply and a weekly budget can be set.
 
 **Who can read my stories?** They are stored in your browser. To get a reply, the messages needed
 go through the server that hosts the app, then to the model provider you chose, under that
@@ -208,9 +202,6 @@ provider's privacy policy. The server code stores nothing.
 
 **Can I bring my SillyTavern cards and presets?** Yes: Character Card V2 files (PNG or JSON) and
 JSON presets.
-
-**Will there be an English interface?** Not yet. Help with translation is welcome:
-[open an issue](https://github.com/NoahCherel/NexusAI/issues).
 
 ## Project structure
 
