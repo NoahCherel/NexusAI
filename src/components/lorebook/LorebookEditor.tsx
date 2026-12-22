@@ -6,6 +6,7 @@ import { backgroundAICall } from '@/lib/ai/background-ai';
 import { useMobileViewport } from '@/hooks/useMobileViewport';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Textarea } from '@/components/ui/textarea';
 import {
     Plus,
@@ -742,33 +743,30 @@ export function LorebookEditor({ onClose }: { onClose: () => void }) {
                                             <label className="text-[11px] text-muted-foreground">
                                                 Priorité
                                             </label>
-                                            <Input
-                                                type="number"
+                                            <NumberField
                                                 value={selectedEntry.priority ?? 10}
-                                                onChange={(e) =>
-                                                    persistEntryUpdate(selectedIndex, {
-                                                        priority: parseInt(e.target.value, 10) || 0,
-                                                    })
+                                                onCommit={(priority) =>
+                                                    persistEntryUpdate(selectedIndex, { priority })
                                                 }
                                                 onFocus={(e) => revealField(e.currentTarget)}
                                                 className="h-9 text-base sm:text-xs"
+                                                integer
                                             />
                                         </div>
                                         <div className="space-y-1">
                                             <label className="text-[11px] text-muted-foreground">
                                                 Ordre d&apos;insertion
                                             </label>
-                                            <Input
-                                                type="number"
+                                            <NumberField
                                                 value={selectedEntry.insertion_order ?? 100}
-                                                onChange={(e) =>
+                                                onCommit={(insertion_order) =>
                                                     persistEntryUpdate(selectedIndex, {
-                                                        insertion_order:
-                                                            parseInt(e.target.value, 10) || 0,
+                                                        insertion_order,
                                                     })
                                                 }
                                                 onFocus={(e) => revealField(e.currentTarget)}
                                                 className="h-9 text-base sm:text-xs"
+                                                integer
                                             />
                                         </div>
                                     </div>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, Sparkles, Upload, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { useSettingsStore } from '@/stores';
@@ -459,13 +460,12 @@ export function PresetEditor() {
                                         ? 'ce preset'
                                         : 'réglage global'}
                                 </Label>
-                                <Input
-                                    type="number"
+                                <NumberField
                                     value={activePreset.temperature ?? globals.temperature}
-                                    onChange={(e) =>
+                                    onCommit={(temperature) =>
                                         activePreset.temperature !== undefined
-                                            ? update({ temperature: parseFloat(e.target.value) })
-                                            : globals.setTemperature(parseFloat(e.target.value))
+                                            ? update({ temperature })
+                                            : globals.setTemperature(temperature)
                                     }
                                     step={0.01}
                                     min={0}
@@ -479,26 +479,26 @@ export function PresetEditor() {
                             <div className="grid grid-cols-2 gap-8">
                                 <div className="space-y-4">
                                     <Label>Tokens de sortie max</Label>
-                                    <Input
-                                        type="number"
+                                    <NumberField
                                         value={activePreset.maxOutputTokens}
-                                        onChange={(e) =>
-                                            update({ maxOutputTokens: parseInt(e.target.value) })
+                                        onCommit={(maxOutputTokens) =>
+                                            update({ maxOutputTokens })
                                         }
                                         min={100}
                                         step={100}
+                                        integer
                                     />
                                 </div>
                                 <div className="space-y-4">
                                     <Label>Taille du contexte</Label>
-                                    <Input
-                                        type="number"
+                                    <NumberField
                                         value={activePreset.maxContextTokens}
-                                        onChange={(e) =>
-                                            update({ maxContextTokens: parseInt(e.target.value) })
+                                        onCommit={(maxContextTokens) =>
+                                            update({ maxContextTokens })
                                         }
                                         min={2048}
                                         step={1024}
+                                        integer
                                     />
                                 </div>
                             </div>
@@ -506,12 +506,9 @@ export function PresetEditor() {
                             <div className="grid grid-cols-2 gap-6">
                                 <div className="space-y-3">
                                     <Label>Top P</Label>
-                                    <Input
-                                        type="number"
+                                    <NumberField
                                         value={activePreset.topP}
-                                        onChange={(e) =>
-                                            update({ topP: parseFloat(e.target.value) })
-                                        }
+                                        onCommit={(topP) => update({ topP })}
                                         step={0.01}
                                         min={0}
                                         max={1}
@@ -519,22 +516,19 @@ export function PresetEditor() {
                                 </div>
                                 <div className="space-y-3">
                                     <Label>Top K</Label>
-                                    <Input
-                                        type="number"
+                                    <NumberField
                                         value={activePreset.topK}
-                                        onChange={(e) => update({ topK: parseInt(e.target.value) })}
+                                        onCommit={(topK) => update({ topK })}
                                         step={1}
                                         min={0}
+                                        integer
                                     />
                                 </div>
                                 <div className="space-y-3">
                                     <Label>Min P</Label>
-                                    <Input
-                                        type="number"
-                                        value={activePreset.minP || 0}
-                                        onChange={(e) =>
-                                            update({ minP: parseFloat(e.target.value) })
-                                        }
+                                    <NumberField
+                                        value={activePreset.minP ?? 0}
+                                        onCommit={(minP) => update({ minP })}
                                         step={0.01}
                                         min={0}
                                         max={1}
@@ -556,13 +550,10 @@ export function PresetEditor() {
                                         <div className="flex justify-between">
                                             <span className="text-sm">Pénalité de répétition</span>
                                         </div>
-                                        <Input
-                                            type="number"
+                                        <NumberField
                                             value={activePreset.repetitionPenalty}
-                                            onChange={(e) =>
-                                                update({
-                                                    repetitionPenalty: parseFloat(e.target.value),
-                                                })
+                                            onCommit={(repetitionPenalty) =>
+                                                update({ repetitionPenalty })
                                             }
                                             step={0.01}
                                             min={0}
@@ -578,28 +569,20 @@ export function PresetEditor() {
                                     <div className="grid grid-cols-2 gap-4">
                                         <div className="space-y-3">
                                             <Label>Fréquence</Label>
-                                            <Input
-                                                type="number"
+                                            <NumberField
                                                 value={activePreset.frequencyPenalty}
-                                                onChange={(e) =>
-                                                    update({
-                                                        frequencyPenalty: parseFloat(
-                                                            e.target.value
-                                                        ),
-                                                    })
+                                                onCommit={(frequencyPenalty) =>
+                                                    update({ frequencyPenalty })
                                                 }
                                                 step={0.1}
                                             />
                                         </div>
                                         <div className="space-y-3">
                                             <Label>Présence</Label>
-                                            <Input
-                                                type="number"
+                                            <NumberField
                                                 value={activePreset.presencePenalty}
-                                                onChange={(e) =>
-                                                    update({
-                                                        presencePenalty: parseFloat(e.target.value),
-                                                    })
+                                                onCommit={(presencePenalty) =>
+                                                    update({ presencePenalty })
                                                 }
                                                 step={0.1}
                                             />
@@ -632,14 +615,14 @@ export function PresetEditor() {
 
                                 <div className="space-y-4 pt-4">
                                     <Label>Profondeur de scan</Label>
-                                    <Input
-                                        type="number"
-                                        value={activePreset.lorebookScanDepth || 2}
-                                        onChange={(e) =>
-                                            update({ lorebookScanDepth: parseInt(e.target.value) })
+                                    <NumberField
+                                        value={activePreset.lorebookScanDepth ?? 2}
+                                        onCommit={(lorebookScanDepth) =>
+                                            update({ lorebookScanDepth })
                                         }
                                         min={1}
                                         step={1}
+                                        integer
                                     />
                                     <p className="text-xs text-muted-foreground">
                                         Nombre de messages récents scannés pour les mots-clés.
@@ -648,16 +631,14 @@ export function PresetEditor() {
 
                                 <div className="space-y-4">
                                     <Label>Budget de tokens</Label>
-                                    <Input
-                                        type="number"
-                                        value={activePreset.lorebookTokenBudget || 500}
-                                        onChange={(e) =>
-                                            update({
-                                                lorebookTokenBudget: parseInt(e.target.value),
-                                            })
+                                    <NumberField
+                                        value={activePreset.lorebookTokenBudget ?? 500}
+                                        onCommit={(lorebookTokenBudget) =>
+                                            update({ lorebookTokenBudget })
                                         }
                                         min={100}
                                         step={100}
+                                        integer
                                     />
                                     <p className="text-xs text-muted-foreground">
                                         Tokens max alloués aux entrées de lorebook.

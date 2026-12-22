@@ -4,6 +4,7 @@ import { useConversationPersona } from '@/hooks/useConversationPersona';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Plus, Trash2, ChevronDown, History, Heart, Search, X } from 'lucide-react';
@@ -519,13 +520,13 @@ function RelationshipCard({
                                 >
                                     −
                                 </button>
-                                <Input
-                                    type="number"
+                                <NumberField
                                     value={v}
-                                    onChange={(e) => onSetAxis(axis, parseInt(e.target.value) || 0)}
+                                    onCommit={(next) => onSetAxis(axis, next)}
                                     className="w-12 h-6 pointer-coarse:h-9 text-center text-[11px] px-1"
                                     min={-100}
                                     max={100}
+                                    integer
                                 />
                                 <button
                                     onClick={() => onSetAxis(axis, v + 5)}

@@ -1,8 +1,14 @@
 'use client';
 
+import { useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Check, X, Brain, Book, Sparkles } from 'lucide-react';
+
+const subscribeNoop = () => () => {};
+const getIsClient = () => true;
+const getIsServer = () => false;
 
 export type NotificationType = 'loading' | 'success' | 'error';
 
@@ -57,6 +63,9 @@ export const useNotificationStore = create<NotificationStore>((set) => ({
 // Component to render notifications
 export function APINotificationToast() {
     const { notifications } = useNotificationStore();
+    const isClient = useSyncExternalStore(subscribeNoop, getIsClient, getIsServer);
+
+    if (!isClient) return null;
 
     const getIcon = (notification: APINotification) => {
         if (notification.type === 'loading') {
@@ -81,8 +90,8 @@ export function APINotificationToast() {
         }
     };
 
-    return (
-        <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
+    return createPortal(
+        <div className="fixed bottom-4 right-4 z-[100] pointer-events-none flex flex-col gap-2">
             <AnimatePresence mode="popLayout">
                 {notifications.map((notification) => (
                     <motion.div
@@ -103,7 +112,8 @@ export function APINotificationToast() {
                     </motion.div>
                 ))}
             </AnimatePresence>
-        </div>
+        </div>,
+        document.body
     );
 }
 
