@@ -26,6 +26,8 @@ import {
 import { ActionTooltip } from '@/components/ui/action-tooltip';
 import { ChatFormatter } from '@/components/chat/ChatFormatter';
 import { BatchWaitLine } from '@/components/chat/BatchWaitLine';
+import { ThinkingIndicator } from '@/components/chat/ThinkingIndicator';
+import { describeApiError } from '@/lib/api-error';
 import type { Message } from '@/types/chat';
 import { normalizeCoT } from '@/lib/ai/cot-middleware';
 import {
@@ -92,6 +94,8 @@ interface ChatBubbleProps {
     thought?: string;
     /** Generation failure for this message — rendered as a banner, never part of content. */
     error?: string;
+    /** This bubble is the reply being generated right now. */
+    generating?: boolean;
     /** Token accounting for this generation (assistant messages, when enabled). */
     usage?: UsageInfo;
     showUsageBadge?: boolean;
@@ -130,6 +134,7 @@ export const ChatBubble = memo(function ChatBubble({
     content,
     thought,
     error,
+    generating = false,
     usage,
     showUsageBadge = true,
     batch,
@@ -162,6 +167,7 @@ export const ChatBubble = memo(function ChatBubble({
     );
     const displayContent = normalized.content;
     const batchPending = batch?.status === 'pending';
+    const errorCopy = error ? describeApiError(error) : null;
     const servedTier =
         usage?.serviceTier === 'default'
             ? 'standard'
@@ -178,14 +184,20 @@ export const ChatBubble = memo(function ChatBubble({
     };
 
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    /** Field + buttons, without the preview: what must stay visible while typing. */
+    const editorCoreRef = useRef<HTMLDivElement>(null);
 
     const resizeEditor = useCallback(() => {
         const textarea = textareaRef.current;
         if (!textarea) return;
         const viewport = textarea.closest<HTMLElement>('.chat-message-scroll');
+        // Leave room for the buttons: with the keyboard open the visible area is short, and
+        // « Enregistrer » must never end up below it.
+        const buttonsHeight =
+            (editorCoreRef.current?.offsetHeight ?? textarea.offsetHeight) - textarea.offsetHeight;
         const maxHeight = Math.max(
             96,
-            Math.min(320, (viewport?.clientHeight ?? innerHeight) * 0.65)
+            Math.min(320, (viewport?.clientHeight ?? innerHeight) - buttonsHeight - 40)
         );
         const { selectionStart, selectionEnd } = textarea;
         const previousScrollTop = textarea.scrollTop;
@@ -199,13 +211,13 @@ export const ChatBubble = memo(function ChatBubble({
     }, []);
 
     const revealEditor = useCallback(() => {
-        const textarea = textareaRef.current;
-        const viewport = textarea?.closest<HTMLElement>('.chat-message-scroll');
-        if (!textarea || !viewport) return;
-        const field = textarea.getBoundingClientRect();
+        const core = editorCoreRef.current;
+        const viewport = core?.closest<HTMLElement>('.chat-message-scroll');
+        if (!core || !viewport) return;
+        const field = core.getBoundingClientRect();
         const visible = viewport.getBoundingClientRect();
-        if (field.bottom > visible.bottom - 8)
-            viewport.scrollTop += field.bottom - visible.bottom + 8;
+        if (field.bottom > visible.bottom - 16)
+            viewport.scrollTop += field.bottom - visible.bottom + 16;
         else if (field.top < visible.top + 8) viewport.scrollTop += field.top - visible.top - 8;
     }, []);
 
@@ -272,7 +284,8 @@ export const ChatBubble = memo(function ChatBubble({
                     {/* Thought Button */}
                     {displayThought && showThoughts && (
                         <button
-                            aria-label="Toggle thoughts"
+                            aria-label="Afficher ou masquer la réflexion"
+                            aria-expanded={isThoughtOpen}
                             className="pointer-coarse:min-h-9 pointer-coarse:px-2 inline-flex items-center gap-0.5"
                             onClick={() => setIsThoughtOpen(!isThoughtOpen)}
                         >
@@ -281,7 +294,7 @@ export const ChatBubble = memo(function ChatBubble({
                                     isThoughtOpen ? 'rotate-180' : ''
                                 }`}
                             />
-                            Thoughts
+                            Réflexion
                         </button>
                     )}
                 </div>
@@ -308,19 +321,49 @@ export const ChatBubble = memo(function ChatBubble({
                         data-message-editor
                         className="w-full sm:w-[500px] max-w-full bg-[#242525] border border-white/10 rounded-xl p-3 shadow-2xl"
                     >
-                        <textarea
-                            ref={textareaRef}
-                            className="w-full bg-transparent resize-none outline-none text-base text-foreground placeholder:text-muted-foreground min-h-[80px] overflow-y-auto"
-                            value={editContent}
-                            onChange={(e) => setEditContent(e.target.value)}
-                            placeholder="Type your message..."
-                        />
+                        <div ref={editorCoreRef}>
+                            <textarea
+                                ref={textareaRef}
+                                className="w-full bg-transparent resize-none outline-none text-base text-foreground placeholder:text-muted-foreground min-h-[80px] overflow-y-auto"
+                                value={editContent}
+                                onChange={(e) => setEditContent(e.target.value)}
+                                placeholder="Écrivez votre message…"
+                            />
+
+                            <div className="flex justify-end gap-2 mt-2 pt-2 border-t border-border/50">
+                                <button
+                                    onClick={() => setShowPreview(!showPreview)}
+                                    className="mr-auto text-xs flex items-center gap-1.5 px-2 py-1.5 hover:bg-muted rounded-md transition-colors font-medium text-muted-foreground hover:text-foreground"
+                                    title="Afficher ou masquer l’aperçu"
+                                >
+                                    {showPreview ? (
+                                        <EyeOff className="w-3.5 h-3.5" />
+                                    ) : (
+                                        <Eye className="w-3.5 h-3.5" />
+                                    )}
+                                    {showPreview ? 'Masquer l’aperçu' : 'Aperçu'}
+                                </button>
+
+                                <button
+                                    onClick={() => setIsEditing(false)}
+                                    className="text-xs px-3 py-1.5 hover:bg-muted rounded-md transition-colors font-medium text-muted-foreground hover:text-foreground"
+                                >
+                                    Annuler
+                                </button>
+                                <button
+                                    onClick={handleSaveEdit}
+                                    className="text-xs bg-primary text-primary-foreground px-4 py-1.5 rounded-md hover:bg-primary/90 transition-colors font-medium shadow-sm"
+                                >
+                                    Enregistrer
+                                </button>
+                            </div>
+                        </div>
 
                         {/* Live Preview */}
                         {showPreview && (
                             <div className="mt-3 pt-3 border-t border-border/40">
                                 <span className="text-[10px] text-muted-foreground uppercase font-bold block mb-2 tracking-wider">
-                                    Preview
+                                    Aperçu
                                 </span>
                                 <div className="text-sm text-foreground/90 bg-white/5 p-3 rounded-lg border border-white/5">
                                     <ChatFormatter
@@ -330,34 +373,6 @@ export const ChatBubble = memo(function ChatBubble({
                                 </div>
                             </div>
                         )}
-
-                        <div className="flex justify-end gap-2 mt-2 pt-2 border-t border-border/50">
-                            <button
-                                onClick={() => setShowPreview(!showPreview)}
-                                className="mr-auto text-xs flex items-center gap-1.5 px-2 py-1.5 hover:bg-muted rounded-md transition-colors font-medium text-muted-foreground hover:text-foreground"
-                                title="Toggle Preview"
-                            >
-                                {showPreview ? (
-                                    <EyeOff className="w-3.5 h-3.5" />
-                                ) : (
-                                    <Eye className="w-3.5 h-3.5" />
-                                )}
-                                {showPreview ? 'Hide Preview' : 'Show Preview'}
-                            </button>
-
-                            <button
-                                onClick={() => setIsEditing(false)}
-                                className="text-xs px-3 py-1.5 hover:bg-muted rounded-md transition-colors font-medium text-muted-foreground hover:text-foreground"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                onClick={handleSaveEdit}
-                                className="text-xs bg-primary text-primary-foreground px-4 py-1.5 rounded-md hover:bg-primary/90 transition-colors font-medium shadow-sm"
-                            >
-                                Save
-                            </button>
-                        </div>
                     </div>
                 ) : (
                     <motion.div
@@ -369,12 +384,10 @@ export const ChatBubble = memo(function ChatBubble({
                         } ${narrator ? 'italic text-muted-foreground text-center' : ''}`}
                     >
                         {!displayContent && !isUser && !error ? (
-                            batchPending ? null : (
-                                <div className="flex gap-1 py-1">
-                                    <span className="w-1 h-1 bg-foreground/40 rounded-full" />
-                                    <span className="w-1 h-1 bg-foreground/40 rounded-full opacity-60" />
-                                    <span className="w-1 h-1 bg-foreground/40 rounded-full opacity-30" />
-                                </div>
+                            batchPending ? null : generating ? (
+                                <ThinkingIndicator hasThought={!!displayThought} />
+                            ) : (
+                                <span className="text-sm text-muted-foreground">Réponse vide</span>
                             )
                         ) : (
                             <ChatFormatter content={displayContent} isUser={isUser} />
@@ -441,19 +454,30 @@ export const ChatBubble = memo(function ChatBubble({
 
                 {/* Generation error banner — the error lives outside `content` so it is never
                     sent back to the model; Retry replaces this failed message. */}
-                {error && !isEditing && (
-                    <div className="flex items-start gap-2 mt-1 px-3 py-2 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs">
-                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                        <div className="flex-1 min-w-0 break-words">{error}</div>
+                {errorCopy && !isEditing && (
+                    <div className="mt-1 space-y-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm">
+                        <div className="flex items-start gap-2">
+                            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-destructive" />
+                            <div className="min-w-0 flex-1">
+                                <p className="font-semibold text-destructive">{errorCopy.title}</p>
+                                <p className="text-foreground/90">{errorCopy.hint}</p>
+                            </div>
+                        </div>
+                        <details className="text-xs text-muted-foreground">
+                            <summary className="flex cursor-pointer items-center">
+                                Détail technique
+                            </summary>
+                            <p className="break-words font-mono">{errorCopy.detail}</p>
+                        </details>
                         {onRetry && (
                             <Button
-                                variant="ghost"
+                                variant="outline"
                                 size="sm"
-                                className="h-6 px-2 gap-1 text-destructive hover:text-destructive shrink-0"
+                                className="gap-2"
                                 onClick={() => onRetry(id)}
                             >
-                                <RefreshCw className="h-3 w-3" />
-                                Retry
+                                <RefreshCw className="h-4 w-4" />
+                                Réessayer
                             </Button>
                         )}
                     </div>

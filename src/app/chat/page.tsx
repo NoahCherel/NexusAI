@@ -3,11 +3,12 @@ import { useConversationPersona } from '@/hooks/useConversationPersona';
 
 import { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Settings2, Sparkles, Users, ChevronUp } from 'lucide-react';
+import { ArrowDown, Settings2, Sparkles, Users, ChevronUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Message as CAMessage } from '@/types';
 import { ChatBubble, ChatInput, RelationshipPanel, ContextPreviewPanel } from '@/components/chat';
 import { ConversationPicker } from '@/components/chat/ConversationPicker';
+import { nextStick } from '@/lib/stick-to-bottom';
 import { useMobileViewport } from '@/hooks/useMobileViewport';
 import { startConversation } from '@/lib/start-conversation';
 import { getConversationsByCharacter } from '@/lib/db';
@@ -135,7 +136,44 @@ export default function ChatPage() {
     useAppInitialization();
 
     const messageViewportRef = useRef<HTMLDivElement>(null);
+    // Hydration check
+    const [isMounted, setIsMounted] = useState(false);
+    useEffect(() => {
+        setIsMounted(true);
+    }, []);
+
     const lastOpenedAtBottomRef = useRef<string | null>(null);
+    // Is the reader following the conversation? A ref for the ~20 updates a second of a
+    // stream, mirrored in state only to show the « Aller en bas » button.
+    const stickRef = useRef(true);
+    const lastScrollTopRef = useRef(0);
+    const [isFollowing, setIsFollowing] = useState(true);
+    const follow = useCallback(() => {
+        stickRef.current = true;
+        setIsFollowing(true);
+    }, []);
+    const scrollToBottom = useCallback(() => {
+        const viewport = messageViewportRef.current;
+        if (!viewport || viewport.querySelector('[data-message-editor]')) return;
+        viewport.scrollTop = viewport.scrollHeight;
+        // Remember it now: the scroll event comes a frame later, and a finger moving up in
+        // between would be compared with the old position and read as moving down.
+        lastScrollTopRef.current = viewport.scrollTop;
+    }, []);
+    const handleMessagesScroll = () => {
+        const viewport = messageViewportRef.current;
+        if (!viewport) return;
+        const { scrollTop, scrollHeight, clientHeight } = viewport;
+        const next = nextStick(stickRef.current, {
+            scrollTop,
+            lastScrollTop: lastScrollTopRef.current,
+            distance: scrollHeight - clientHeight - scrollTop,
+        });
+        lastScrollTopRef.current = scrollTop;
+        if (next === stickRef.current) return;
+        stickRef.current = next;
+        setIsFollowing(next);
+    };
     const { getActiveCharacter, removeCharacter, characters } = useCharacterStore();
     const {
         conversations,
@@ -235,14 +273,16 @@ export default function ChatPage() {
             return;
         const viewport = messageViewportRef.current;
         if (!viewport) return;
+        stickRef.current = true;
         viewport.scrollTop = viewport.scrollHeight;
         lastOpenedAtBottomRef.current = activeConversationId;
         const frame = requestAnimationFrame(() => {
-            if (useChatStore.getState().activeConversationId === activeConversationId)
-                viewport.scrollTop = viewport.scrollHeight;
+            if (useChatStore.getState().activeConversationId !== activeConversationId) return;
+            follow();
+            viewport.scrollTop = viewport.scrollHeight;
         });
         return () => cancelAnimationFrame(frame);
-    }, [activeConversationId, messages, mobileScreen]);
+    }, [activeConversationId, messages, mobileScreen, follow]);
 
     // Sync lorebook when character changes
     useEffect(() => {
@@ -337,22 +377,29 @@ export default function ChatPage() {
         setActiveConversation,
     ]);
 
-    // Auto-scroll: rAF-throttled (once per frame, not per stream chunk) and only while
-    // the user is already near the bottom — scrolling up to reread must not be fought.
+    // Auto-scroll: rAF-throttled (once per frame, not per stream chunk), and only while the
+    // reader follows the conversation — scrolling up to reread must not be fought.
     const scrollRafPending = useRef(false);
     useEffect(() => {
         if (scrollRafPending.current) return;
         scrollRafPending.current = true;
         requestAnimationFrame(() => {
             scrollRafPending.current = false;
-            const viewport = messageViewportRef.current;
-            if (!viewport) return;
-            if (viewport.querySelector('[data-message-editor]')) return;
-            const distanceToBottom =
-                viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
-            if (distanceToBottom < 400) viewport.scrollTop = viewport.scrollHeight;
+            if (stickRef.current) scrollToBottom();
         });
-    }, [messages]);
+    }, [messages, scrollToBottom]);
+
+    // The keyboard or a growing draft shrinks the list without any scroll event: keep the
+    // last lines in view instead of letting them slide behind the composer.
+    useEffect(() => {
+        const viewport = messageViewportRef.current;
+        if (!viewport) return;
+        const observer = new ResizeObserver(() => {
+            if (stickRef.current) scrollToBottom();
+        });
+        observer.observe(viewport);
+        return () => observer.disconnect();
+    }, [character?.id, isMounted, scrollToBottom]);
 
     // Background memory pipeline: hierarchical-summaries effect + post-beat analyses
     // (arc capture, momentum, relations, fact extraction) — extracted to a dedicated hook.
@@ -543,14 +590,23 @@ export default function ChatPage() {
         };
     });
     const onBubbleRegenerate = useCallback(
-        (id: string) => bubbleActionsRef.current.regenerate(id),
-        []
+        (id: string) => {
+            follow();
+            return bubbleActionsRef.current.regenerate(id);
+        },
+        [follow]
     );
     const onBubbleContinue = useCallback(
         (id: string) => bubbleActionsRef.current.continueMsg(id),
         []
     );
-    const onBubbleRetry = useCallback((id: string) => bubbleActionsRef.current.retry(id), []);
+    const onBubbleRetry = useCallback(
+        (id: string) => {
+            follow();
+            return bubbleActionsRef.current.retry(id);
+        },
+        [follow]
+    );
 
     // Zustand actions have stable identities — plain useCallback is enough here.
     const handleEditMessage = useCallback(
@@ -679,12 +735,6 @@ export default function ChatPage() {
         importConversationFromFile();
     };
 
-    // Hydration check
-    const [isMounted, setIsMounted] = useState(false);
-    useEffect(() => {
-        setIsMounted(true);
-    }, []);
-
     const messagePresentation = useMemo(() => {
         const userNames = new Map<string, string>();
         let userName = personas.find((p) => p.id === activePersonaId)?.name || 'Vous';
@@ -742,6 +792,7 @@ export default function ChatPage() {
                             {/* Messages Area */}
                             <div
                                 ref={messageViewportRef}
+                                onScroll={handleMessagesScroll}
                                 className="chat-message-scroll flex-1 min-h-0 overflow-y-auto w-full"
                             >
                                 <div className="max-w-3xl mx-auto p-4 space-y-6 pb-4">
@@ -802,6 +853,10 @@ export default function ChatPage() {
                                                         content={displayContent}
                                                         thought={msg.thought}
                                                         error={msg.error}
+                                                        generating={
+                                                            (isLoading || isSceneRunning) &&
+                                                            msg.id === messages.at(-1)?.id
+                                                        }
                                                         usage={msg.usage}
                                                         showUsageBadge={showUsageBadge}
                                                         batch={msg.batch}
@@ -863,6 +918,21 @@ export default function ChatPage() {
                                     )}
                                 </div>
                             </div>
+                            {!isFollowing && messages.length > 0 && (
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    aria-label="Aller en bas"
+                                    title="Aller en bas"
+                                    onClick={() => {
+                                        follow();
+                                        scrollToBottom();
+                                    }}
+                                    className="absolute bottom-3 right-4 z-10 h-11 w-11 rounded-full border-border/60 bg-card shadow-lg"
+                                >
+                                    <ArrowDown className="h-5 w-5" />
+                                </Button>
+                            )}
                         </div>
 
                         {/* Input Area */}
@@ -900,7 +970,10 @@ export default function ChatPage() {
                                                 character={character}
                                                 messages={messages}
                                                 isSceneRunning={isSceneRunning}
-                                                onAdvanceScene={() => void runSceneBeat()}
+                                                onAdvanceScene={() => {
+                                                    follow();
+                                                    void runSceneBeat();
+                                                }}
                                             />
                                         </ResponsiveSceneControls>
                                     )}
@@ -974,7 +1047,10 @@ export default function ChatPage() {
                                         conversations.find((c) => c.id === activeConversationId)
                                             ?.draftText || ''
                                     }
-                                    onSend={handleSend}
+                                    onSend={(...args) => {
+                                        follow();
+                                        return handleSend(...args);
+                                    }}
                                     onStop={handleStop}
                                     isLoading={isLoading || isSceneRunning}
                                     disabled={!currentApiKey}

@@ -16,13 +16,19 @@ export interface APINotification {
     id: string;
     type: NotificationType;
     message: string;
+    detail?: string;
     icon?: 'memory' | 'lorebook' | 'world';
 }
 
 interface NotificationStore {
     notifications: APINotification[];
     addNotification: (message: string, icon?: APINotification['icon']) => string;
-    updateNotification: (id: string, type: NotificationType, message?: string) => void;
+    updateNotification: (
+        id: string,
+        type: NotificationType,
+        message?: string,
+        detail?: string
+    ) => void;
     removeNotification: (id: string) => void;
 }
 
@@ -37,19 +43,22 @@ export const useNotificationStore = create<NotificationStore>((set) => ({
         return id;
     },
 
-    updateNotification: (id, type, message) => {
+    updateNotification: (id, type, message, detail) => {
         set((state) => ({
             notifications: state.notifications.map((n) =>
-                n.id === id ? { ...n, type, message: message || n.message } : n
+                n.id === id ? { ...n, type, message: message || n.message, detail } : n
             ),
         }));
-        // Auto-remove after success/error
+        // Auto-remove after success/error. An error takes longer to read.
         if (type !== 'loading') {
-            setTimeout(() => {
-                set((state) => ({
-                    notifications: state.notifications.filter((n) => n.id !== id),
-                }));
-            }, 3000);
+            setTimeout(
+                () => {
+                    set((state) => ({
+                        notifications: state.notifications.filter((n) => n.id !== id),
+                    }));
+                },
+                type === 'error' ? 6000 : 3000
+            );
         }
     },
 
@@ -91,7 +100,7 @@ export function APINotificationToast() {
     };
 
     return createPortal(
-        <div className="fixed bottom-4 right-4 z-[100] pointer-events-none flex flex-col gap-2">
+        <div className="fixed bottom-4 right-4 z-[100] pointer-events-none flex max-w-md flex-col gap-2 max-sm:inset-x-3 max-sm:bottom-auto max-sm:top-[calc(env(safe-area-inset-top,0px)+8px)]">
             <AnimatePresence mode="popLayout">
                 {notifications.map((notification) => (
                     <motion.div
@@ -103,12 +112,19 @@ export function APINotificationToast() {
                             notification.type === 'loading'
                                 ? 'bg-card/90 border-border/50'
                                 : notification.type === 'success'
-                                  ? 'bg-green-500/10 border-green-500/30'
-                                  : 'bg-red-500/10 border-red-500/30'
+                                  ? 'bg-card border-green-500/50'
+                                  : 'bg-card border-red-500/50'
                         }`}
                     >
                         {getIcon(notification)}
-                        <span className="text-sm font-medium">{notification.message}</span>
+                        <div className="min-w-0 text-sm" role="status">
+                            <p className="font-medium break-words">{notification.message}</p>
+                            {notification.detail && (
+                                <p className="line-clamp-3 break-words text-muted-foreground">
+                                    {notification.detail}
+                                </p>
+                            )}
+                        </div>
                     </motion.div>
                 ))}
             </AnimatePresence>
@@ -120,10 +136,10 @@ export function APINotificationToast() {
 /** Error toast: title line, then the detail. */
 export function notifyError(title: string, detail: string): void {
     const { addNotification, updateNotification } = useNotificationStore.getState();
-    updateNotification(addNotification(title, 'world'), 'error', detail);
+    updateNotification(addNotification(title, 'world'), 'error', title, detail);
 }
 
-// Error notices hide themselves after 3 s: while saves keep failing, show it again every minute.
+// Error notices hide themselves after 6 s: while saves keep failing, show it again every minute.
 const WRITE_ERROR_REPEAT_MS = 60_000;
 let writeErrorShownAt = -Infinity;
 

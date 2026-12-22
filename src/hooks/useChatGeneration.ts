@@ -17,6 +17,7 @@ import type { Message } from '@/types';
 import { useSettingsStore, useChatStore, useLorebookStore } from '@/stores';
 import { notifyError, useNotificationStore } from '@/components/ui/api-notification';
 import { decryptApiKey } from '@/lib/crypto';
+import { describeApiError } from '@/lib/api-error';
 import { normalizeCoT, splitStreamedReply } from '@/lib/ai/cot-middleware';
 import { buildConversationPayload } from '@/lib/ai/payload-builder';
 import { resolveActiveLorebookEntries } from '@/lib/ai/rag-service';
@@ -596,10 +597,10 @@ export function useChatGeneration({
                 return;
             }
 
-            notifyError(
-                'Échec de la génération de la réponse',
+            const failure = describeApiError(
                 error instanceof Error ? error.message : 'Erreur inconnue'
             );
+            notifyError(failure.title, failure.hint);
 
             if (activeConversationId) {
                 const failedBatch = settledBatch
@@ -1147,11 +1148,8 @@ export function useChatGeneration({
                 return;
             }
             console.error('Impersonation error:', err);
-            const detail =
-                err instanceof Error && err.message
-                    ? err.message
-                    : 'Impossible de rédiger la réponse. Réessayez.';
-            notifyError('Rédaction impossible', detail);
+            const failure = describeApiError(err instanceof Error ? err.message : '');
+            notifyError('Rédaction impossible', `${failure.title}. ${failure.hint}`);
         } finally {
             setIsLoading(false);
         }

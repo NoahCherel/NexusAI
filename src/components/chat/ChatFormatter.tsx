@@ -1,4 +1,6 @@
 import React, { memo } from 'react';
+import { parseRpLine } from '@/lib/rp-text';
+import { cn } from '@/lib/utils';
 
 interface ChatFormatterProps {
     content: string;
@@ -153,27 +155,23 @@ const FormattedText = memo(function FormattedText({
         return <>{nodes}</>;
     }
 
-    // AI Logic: Implicit Narration + Markdown
-    const parts = text.split(/(".*?")/g);
-
-    parts.forEach((part, idx) => {
-        if (idx % 2 === 1) {
-            // Quoted Text -> Dialogue
-            nodes.push(
-                <span key={`quote-${keyIndex++}`} className="text-foreground">
-                    {part}
+    // AI prose: everything outside speech is narration.
+    return (
+        <>
+            {parseRpLine(text).map((segment, index) => (
+                <span
+                    key={index}
+                    className={cn(
+                        segment.kind === 'dialogue'
+                            ? 'text-foreground'
+                            : 'font-medium italic text-foreground/80',
+                        segment.emphasis && 'italic',
+                        segment.strong && 'font-bold text-foreground'
+                    )}
+                >
+                    {segment.text}
                 </span>
-            );
-        } else {
-            // Unquoted -> Narration
-            if (!part) return;
-            nodes.push(
-                <span key={`narr-${keyIndex++}`} className="font-medium text-foreground/80 italic">
-                    {part}
-                </span>
-            );
-        }
-    });
-
-    return <>{nodes}</>;
+            ))}
+        </>
+    );
 });
