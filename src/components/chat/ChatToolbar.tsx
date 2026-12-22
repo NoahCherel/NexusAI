@@ -83,8 +83,8 @@ export function ChatToolbar({
                                 ['Mémoire', onOpenMemory],
                                 ['Lorebook', onOpenLorebook],
                                 ['Relations', onOpenRelations],
-                                ['Contrôles de scène', onOpenScene],
-                                ['Scène et univers', onOpenCanon],
+                                ['Scène (Troupe et MJ)', onOpenScene],
+                                ['Univers canon', onOpenCanon],
                                 ['Branches', onOpenTree],
                                 ['Aperçu du contexte', onContextPreview],
                             ].map(([label, action]) => (
@@ -157,7 +157,7 @@ export function ChatToolbar({
                     size="sm"
                     className="h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 p-0 text-muted-foreground hover:text-foreground shrink-0"
                     onClick={onOpenCanon}
-                    title="Canon Codex (Arc + Casting + Directeur)"
+                    title="Univers canon (arc, casting, Directeur)"
                 >
                     <Clapperboard className="h-4 w-4" />
                 </Button>

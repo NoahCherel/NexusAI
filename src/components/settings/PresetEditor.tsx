@@ -366,7 +366,8 @@ export function PresetEditor() {
                             <div className="space-y-2">
                                 <Label>Prompt d&apos;impersonation</Label>
                                 <p className="text-xs text-muted-foreground">
-                                    Utilisé pour générer un message du joueur (icône robot).
+                                    Utilisé pour générer un message du joueur (bouton « Rédiger pour
+                                    moi »).
                                 </p>
                                 <Textarea
                                     value={activePreset.impersonationPrompt || ''}

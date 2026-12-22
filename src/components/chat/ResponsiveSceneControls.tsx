@@ -25,8 +25,8 @@ export function ResponsiveSceneControls({
     if (!mobile) return children;
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="mobile-editor max-sm:translate-x-0 max-sm:translate-y-0 overflow-y-auto">
-                <DialogTitle>Contrôles de scène</DialogTitle>
+            <DialogContent className="mobile-picker max-sm:!h-auto max-sm:translate-x-0 max-sm:translate-y-0 flex flex-col overflow-y-auto">
+                <DialogTitle className="text-base">Scène (Troupe et MJ)</DialogTitle>
                 {children}
             </DialogContent>
         </Dialog>

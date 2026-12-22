@@ -233,7 +233,7 @@ export function RelationshipPanel() {
         <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
                 Relations dirigées (A → B ≠ B → A). Tu les crées ici : l&apos;IA ne fait que les
-                faire évoluer au fil des beats, elle n&apos;en invente jamais.
+                faire évoluer au fil des scènes, elle n&apos;en invente jamais.
             </p>
 
             <div className="flex items-center gap-2">
@@ -469,120 +469,148 @@ function RelationshipCard({
     onSetNote: (note: string) => void;
     onRemove: () => void;
 }) {
-    const [showLedger, setShowLedger] = useState(false);
+    const [open, setOpen] = useState(false);
 
     return (
         <div className="rounded-lg border border-border/40 bg-muted/20 p-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold truncate">
-                    {fromLabel} <span className="text-muted-foreground">→</span> {toLabel}
-                    {isUserOrigin && (
-                        <span className="ml-2 text-[10px] text-muted-foreground">
-                            (toi — manuel)
+            <div className="flex items-start gap-1">
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                    className="min-w-0 flex-1 space-y-1 text-left"
+                >
+                    <span className="flex items-center gap-1 text-sm font-semibold">
+                        <ChevronDown
+                            className={cn(
+                                'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                                !open && '-rotate-90'
+                            )}
+                        />
+                        <span className="truncate">
+                            {fromLabel} <span className="text-muted-foreground">→</span> {toLabel}
+                        </span>
+                        {isUserOrigin && (
+                            <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
+                                (toi)
+                            </span>
+                        )}
+                        {rel.seededFromCanon && (
+                            <span className="shrink-0 text-[11px] font-normal text-amber-500">
+                                canon
+                            </span>
+                        )}
+                    </span>
+                    {!open && (
+                        <span className="grid grid-cols-2 gap-x-3 gap-y-0.5 pl-5 text-xs text-muted-foreground">
+                            {RELATIONSHIP_AXES.map((axis) => (
+                                <span key={axis}>
+                                    {AXIS_FR[axis]} :{' '}
+                                    <span className="text-foreground">
+                                        {frAxisLabel(axis, rel.axes[axis])}
+                                    </span>{' '}
+                                    ({rel.axes[axis]})
+                                </span>
+                            ))}
                         </span>
                     )}
-                    {rel.seededFromCanon && (
-                        <span className="ml-2 text-[10px] text-amber-500/80">canon</span>
-                    )}
-                </span>
-                <div className="flex items-center gap-1 shrink-0">
-                    <button
-                        onClick={() => setShowLedger((v) => !v)}
-                        className="p-1 pointer-coarse:p-2.5 text-muted-foreground hover:text-foreground"
-                        title="Historique"
-                    >
-                        <History className="w-3.5 h-3.5" />
-                    </button>
+                </button>
+                {open && (
                     <button
                         onClick={onRemove}
-                        className="p-1 pointer-coarse:p-2.5 text-muted-foreground hover:text-destructive"
-                        title="Supprimer"
+                        aria-label={`Supprimer la relation ${fromLabel} vers ${toLabel}`}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center text-muted-foreground hover:text-destructive"
                     >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="h-4 w-4" />
                     </button>
-                </div>
+                )}
             </div>
 
-            {RELATIONSHIP_AXES.map((axis) => {
-                const v = rel.axes[axis];
-                const percent = (v + 100) / 2; // 0..100
-                return (
-                    <div key={axis} className="space-y-1">
-                        <div className="flex items-center gap-2 text-[11px]">
-                            <span className="font-medium shrink-0">{AXIS_FR[axis]}</span>
-                            <span className="text-muted-foreground truncate min-w-0 flex-1">
-                                {frAxisLabel(axis, v)}
-                            </span>
-                            <div className="flex items-center gap-0.5 shrink-0">
-                                <button
-                                    onClick={() => onSetAxis(axis, v - 5)}
-                                    className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 flex items-center justify-center bg-muted/40 hover:bg-muted rounded text-sm"
-                                >
-                                    −
-                                </button>
-                                <NumberField
-                                    value={v}
-                                    onCommit={(next) => onSetAxis(axis, next)}
-                                    className="w-12 h-6 pointer-coarse:h-9 text-center text-[11px] px-1"
-                                    min={-100}
-                                    max={100}
-                                    integer
-                                />
-                                <button
-                                    onClick={() => onSetAxis(axis, v + 5)}
-                                    className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 flex items-center justify-center bg-muted/40 hover:bg-muted rounded text-sm"
-                                >
-                                    +
-                                </button>
+            {open && (
+                <>
+                    {RELATIONSHIP_AXES.map((axis) => {
+                        const v = rel.axes[axis];
+                        const percent = (v + 100) / 2; // 0..100
+                        return (
+                            <div key={axis} className="space-y-1">
+                                <div className="flex items-center gap-2 text-[11px]">
+                                    <span className="font-medium shrink-0">{AXIS_FR[axis]}</span>
+                                    <span className="text-muted-foreground truncate min-w-0 flex-1">
+                                        {frAxisLabel(axis, v)}
+                                    </span>
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                        <button
+                                            onClick={() => onSetAxis(axis, v - 5)}
+                                            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 flex items-center justify-center bg-muted/40 hover:bg-muted rounded text-sm"
+                                        >
+                                            −
+                                        </button>
+                                        <NumberField
+                                            value={v}
+                                            onCommit={(next) => onSetAxis(axis, next)}
+                                            className="w-12 h-6 pointer-coarse:h-9 text-center text-[11px] px-1"
+                                            min={-100}
+                                            max={100}
+                                            integer
+                                        />
+                                        <button
+                                            onClick={() => onSetAxis(axis, v + 5)}
+                                            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 flex items-center justify-center bg-muted/40 hover:bg-muted rounded text-sm"
+                                        >
+                                            +
+                                        </button>
+                                    </div>
+                                </div>
+                                <div className="h-1.5 bg-muted/40 rounded-full overflow-hidden relative">
+                                    <div className="absolute left-1/2 top-0 bottom-0 w-px bg-foreground/10 z-10" />
+                                    <div
+                                        className={cn(
+                                            'h-full rounded-full transition-all',
+                                            axisColor(v)
+                                        )}
+                                        style={{ width: `${percent}%` }}
+                                    />
+                                </div>
                             </div>
-                        </div>
-                        <div className="h-1.5 bg-muted/40 rounded-full overflow-hidden relative">
-                            <div className="absolute left-1/2 top-0 bottom-0 w-px bg-foreground/10 z-10" />
-                            <div
-                                className={cn('h-full rounded-full transition-all', axisColor(v))}
-                                style={{ width: `${percent}%` }}
-                            />
-                        </div>
-                    </div>
-                );
-            })}
+                        );
+                    })}
 
-            <Textarea
-                value={rel.note || ''}
-                onChange={(e) => onSetNote(e.target.value)}
-                placeholder="Ce que ce perso sait/pense de l'autre (optionnel)…"
-                className="min-h-[36px] text-xs"
-            />
+                    <Textarea
+                        value={rel.note || ''}
+                        onChange={(e) => onSetNote(e.target.value)}
+                        placeholder="Ce que ce perso sait/pense de l'autre (optionnel)…"
+                        className="min-h-[36px] text-xs"
+                    />
 
-            {showLedger && (
-                <div className="border-t pt-2 space-y-1">
-                    <div className="flex items-center gap-1.5 text-[10px] uppercase font-bold text-muted-foreground tracking-wider">
-                        <ChevronDown className="w-3 h-3" /> Historique
+                    <div className="border-t pt-2 space-y-1">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                            <History className="w-3.5 h-3.5" /> Historique
+                        </div>
+                        {rel.ledger.length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground">
+                                Aucun changement enregistré.
+                            </p>
+                        ) : (
+                            [...rel.ledger].reverse().map((e, i) => (
+                                <div key={i} className="text-[11px] flex items-start gap-1.5">
+                                    <span
+                                        className={cn(
+                                            'font-mono font-semibold shrink-0',
+                                            e.delta > 0 ? 'text-green-500' : 'text-red-400'
+                                        )}
+                                    >
+                                        {e.delta > 0 ? '+' : ''}
+                                        {e.delta}
+                                    </span>
+                                    <span className="text-muted-foreground shrink-0">
+                                        {AXIS_FR[e.axis]}
+                                    </span>
+                                    <span className="text-foreground/80">{e.reason}</span>
+                                </div>
+                            ))
+                        )}
                     </div>
-                    {rel.ledger.length === 0 ? (
-                        <p className="text-[11px] text-muted-foreground/70">
-                            Aucun changement enregistré.
-                        </p>
-                    ) : (
-                        [...rel.ledger].reverse().map((e, i) => (
-                            <div key={i} className="text-[11px] flex items-start gap-1.5">
-                                <span
-                                    className={cn(
-                                        'font-mono font-semibold shrink-0',
-                                        e.delta > 0 ? 'text-green-500' : 'text-red-400'
-                                    )}
-                                >
-                                    {e.delta > 0 ? '+' : ''}
-                                    {e.delta}
-                                </span>
-                                <span className="text-muted-foreground shrink-0">
-                                    {AXIS_FR[e.axis]}
-                                </span>
-                                <span className="text-foreground/80">{e.reason}</span>
-                            </div>
-                        ))
-                    )}
-                </div>
+                </>
             )}
         </div>
     );

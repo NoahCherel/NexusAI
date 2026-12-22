@@ -253,6 +253,7 @@ export function MarketplaceBrowser({
     const importButton = (card: MarketplaceCard, size: 'sm' | 'default' = 'sm') => (
         <Button
             size={size}
+            aria-label={`${importedPaths.has(card.fullPath) ? 'Importé' : 'Importer'} : ${card.name}`}
             className={size === 'sm' ? 'h-8 gap-1.5 shrink-0' : 'h-9 gap-1.5 shrink-0'}
             variant={importedPaths.has(card.fullPath) ? 'secondary' : 'default'}
             disabled={importingPath === card.fullPath || importedPaths.has(card.fullPath)}
@@ -263,13 +264,15 @@ export function MarketplaceBrowser({
         >
             {importedPaths.has(card.fullPath) ? (
                 <>
-                    <Check className="w-3.5 h-3.5" /> Importé
+                    <Check className="w-3.5 h-3.5" />
+                    <span className={size === 'sm' ? 'max-sm:hidden' : undefined}>Importé</span>
                 </>
             ) : importingPath === card.fullPath ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
                 <>
-                    <Download className="w-3.5 h-3.5" /> Importer
+                    <Download className="w-3.5 h-3.5" />
+                    <span className={size === 'sm' ? 'max-sm:hidden' : undefined}>Importer</span>
                 </>
             )}
         </Button>
@@ -459,7 +462,7 @@ export function MarketplaceBrowser({
 
             {/* Tag filter: active chips (removable), free input, quick presets. Clicking a
                 tag on any card also adds it here. */}
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:[&>*]:shrink-0">
                 {tags.map((t) => (
                     <span
                         key={t}
@@ -509,17 +512,17 @@ export function MarketplaceBrowser({
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter') void openDetail(card);
                             }}
-                            className="flex gap-3 p-2.5 border border-border/50 rounded-xl bg-card/40 hover:bg-card/80 hover:border-primary/30 transition-colors cursor-pointer"
+                            className="flex gap-3 p-2.5 max-sm:gap-2 max-sm:p-2 border border-border/50 rounded-xl bg-card/40 hover:bg-card/80 hover:border-primary/30 transition-colors cursor-pointer"
                         >
                             {avatar(card, 'w-16 h-20 sm:w-20 sm:h-24')}
                             <div className="flex-1 min-w-0 flex flex-col gap-1">
-                                <div className="flex items-baseline gap-2 min-w-0">
-                                    <span className="text-sm font-semibold truncate shrink-0 max-w-[60%]">
+                                <div className="flex items-baseline gap-2 min-w-0 max-sm:flex-col max-sm:gap-0">
+                                    <span className="text-sm font-semibold max-sm:line-clamp-2 sm:truncate sm:shrink-0 sm:max-w-[60%]">
                                         {card.name}
                                     </span>
                                     {/* truncate needs the element to SHRINK — shrink-0 let a
                                         long @author push the row under the stats column */}
-                                    <span className="text-[10px] text-muted-foreground truncate min-w-0">
+                                    <span className="text-[11px] text-muted-foreground truncate min-w-0 max-w-full">
                                         @{card.author}
                                         {card.createdAt ? ` · ${formatAge(card.createdAt)}` : ''}
                                     </span>
@@ -530,7 +533,8 @@ export function MarketplaceBrowser({
                                         card.name
                                     )}
                                 </p>
-                                <div className="flex items-center gap-1 flex-wrap mt-auto">
+                                <div className="sm:hidden">{statChips(card)}</div>
+                                <div className="flex items-center gap-1 flex-wrap mt-auto max-sm:hidden">
                                     {card.topics.slice(0, 5).map((t) => (
                                         <button
                                             key={t}
@@ -547,7 +551,7 @@ export function MarketplaceBrowser({
                                 </div>
                             </div>
                             <div className="flex flex-col items-end justify-between gap-1.5 shrink-0">
-                                {statChips(card)}
+                                <div className="max-sm:hidden">{statChips(card)}</div>
                                 {importButton(card)}
                             </div>
                         </div>

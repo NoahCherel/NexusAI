@@ -589,7 +589,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                                                 <p className="text-sm text-muted-foreground">
                                                     Aucun souvenir pour l&apos;instant
                                                 </p>
-                                                <p className="text-xs text-muted-foreground/70 mt-1">
+                                                <p className="text-xs text-muted-foreground mt-1">
                                                     Ajoutez des notes ou générez des résumés IA
                                                 </p>
                                             </div>
@@ -885,7 +885,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                                         Liste d&apos;interdits active ({activeBanList.length})
                                     </span>
                                     {activeBanList.length === 0 ? (
-                                        <p className="text-xs text-muted-foreground/70 italic">
+                                        <p className="text-xs text-muted-foreground italic">
                                             Aucune règle pour l&apos;instant — analysez votre style
                                             ou ajoutez-en une ci-dessous.
                                         </p>
@@ -972,7 +972,7 @@ export function MemoryPanel({ isOpen, onClose }: MemoryPanelProps) {
                                                 <p className="text-sm text-muted-foreground">
                                                     Aucun résumé pour l&apos;instant
                                                 </p>
-                                                <p className="text-xs text-muted-foreground/70 mt-1">
+                                                <p className="text-xs text-muted-foreground mt-1">
                                                     La chronique se construit toute seule : un
                                                     Fragment tous les ~10 messages, une Section tous
                                                     les 5 Fragments, un Arc toutes les 3 Sections.

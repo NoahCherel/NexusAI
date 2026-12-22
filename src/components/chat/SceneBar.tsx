@@ -150,7 +150,7 @@ export function SceneBar({
                     ))}
 
                     {showAdd ? (
-                        <span className="relative inline-block">
+                        <span className="relative inline-block max-sm:block max-sm:w-full">
                             <Input
                                 autoFocus
                                 value={newName}
@@ -168,10 +168,10 @@ export function SceneBar({
                                     setTimeout(() => setShowAdd(false), 150);
                                 }}
                                 placeholder="Nom…"
-                                className="h-6 pointer-coarse:h-9 w-32 text-[11px] px-2"
+                                className="h-6 pointer-coarse:h-9 w-32 text-[11px] px-2 max-sm:w-full"
                             />
                             {suggestions.length > 0 && (
-                                <div className="absolute bottom-full left-0 mb-1 z-50 min-w-40 rounded-lg border border-border/60 bg-popover shadow-xl overflow-hidden">
+                                <div className="absolute bottom-full left-0 mb-1 max-sm:static max-sm:mb-0 max-sm:mt-1 z-50 min-w-40 rounded-lg border border-border/60 bg-popover shadow-xl overflow-hidden">
                                     {suggestions.map((name) => (
                                         <button
                                             key={name}

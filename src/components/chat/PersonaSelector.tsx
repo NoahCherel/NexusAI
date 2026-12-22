@@ -19,6 +19,8 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { ChevronUp, Plus, Trash2, Search, User, Check, X, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { AvatarPicker } from '@/components/ui/avatar-picker';
+import { PERSONA_AVATAR } from '@/lib/image-file';
 import { displayInitial } from '@/lib/display-initial';
 import { useNotificationStore } from '@/components/ui/api-notification';
 
@@ -117,7 +119,7 @@ export function PersonaSelector() {
         setSelectedPersonaId(id);
     };
 
-    const handleSave = () => {
+    const handleSave = (changes: { avatar?: string } = {}) => {
         if (!editingPersona?.id) return;
 
         const saved = useSettingsStore.getState().personas.find((p) => p.id === editingPersona.id);
@@ -131,7 +133,7 @@ export function PersonaSelector() {
 
         const nextDisplayName = editingPersona.displayName?.trim() || '';
         const nextBio = editingPersona.bio;
-        const nextAvatar = editingPersona.avatar;
+        const nextAvatar = changes.avatar ?? editingPersona.avatar;
 
         const savedDisplayName = saved.displayName?.trim() || '';
         const savedBio = saved.bio || '';
@@ -438,8 +440,8 @@ export function PersonaSelector() {
                                                                 : null
                                                         )
                                                     }
-                                                    onBlur={handleSave}
-                                                    placeholder="ex. : IA Système"
+                                                    onBlur={() => handleSave()}
+                                                    placeholder="ex. : Akira"
                                                 />
                                                 <p className="text-[10px] text-muted-foreground mt-1">
                                                     Le nom que l&apos;IA comprend comme votre
@@ -463,8 +465,8 @@ export function PersonaSelector() {
                                                                 : null
                                                         )
                                                     }
-                                                    onBlur={handleSave}
-                                                    placeholder="ex. : Mode Assistant serviable"
+                                                    onBlur={() => handleSave()}
+                                                    placeholder="ex. : Akira (version adulte)"
                                                 />
                                                 <p className="text-[10px] text-muted-foreground mt-1">
                                                     Affiché dans l&apos;interface, remplace le nom
@@ -475,30 +477,24 @@ export function PersonaSelector() {
 
                                         <div className="space-y-2">
                                             <label className="text-[10px] font-bold uppercase tracking-widest text-primary/70">
-                                                URL de l&apos;avatar
+                                                Avatar
                                             </label>
-                                            <Input
-                                                className="bg-muted/5 focus-visible:ring-primary/20 h-10 text-sm font-mono"
+                                            <AvatarPicker
                                                 value={editingPersona.avatar}
-                                                onChange={(e) =>
+                                                onChange={(avatar) =>
                                                     setEditingPersona((prev) =>
-                                                        prev
-                                                            ? {
-                                                                  ...prev,
-                                                                  avatar: e.target.value,
-                                                              }
-                                                            : null
+                                                        prev ? { ...prev, avatar } : null
                                                     )
                                                 }
-                                                onBlur={handleSave}
-                                                placeholder="https://example.com/image.png"
+                                                onCommit={(avatar) => handleSave({ avatar })}
+                                                limits={PERSONA_AVATAR}
                                             />
                                         </div>
                                     </div>
 
                                     <div className="flex-1 flex flex-col gap-3 min-h-[250px] max-w-2xl">
                                         <label className="text-[10px] font-bold uppercase tracking-widest text-primary/70 shrink-0">
-                                            Biographie & Prompt système
+                                            Description de votre personnage
                                         </label>
                                         <Textarea
                                             className="flex-1 min-h-[200px] resize-none font-sans text-sm leading-relaxed p-4 bg-muted/5 focus-visible:ring-primary/20"
@@ -508,8 +504,8 @@ export function PersonaSelector() {
                                                     prev ? { ...prev, bio: e.target.value } : null
                                                 )
                                             }
-                                            onBlur={handleSave}
-                                            placeholder="Décrivez comment le persona doit se comporter, sa personnalité, son histoire…"
+                                            onBlur={() => handleSave()}
+                                            placeholder="Son apparence, son caractère, son histoire…"
                                         />
                                     </div>
 

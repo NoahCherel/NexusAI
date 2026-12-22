@@ -21,7 +21,6 @@ import {
     Globe,
     RefreshCw,
     Sparkles,
-    Heart,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -35,13 +34,12 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { fetchCharacterDossier, fetchArcOutline } from '@/lib/ai/canon-retrieval';
 import { populateCanonRoster, createCanonCharacter, proposeScenes } from '@/lib/ai/director';
 import { resolveConversationWork } from '@/lib/ai/canon-context';
-import { RelationshipPanel } from '@/components/chat/RelationshipPanel';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { notifyWriteError } from '@/components/ui/api-notification';
 import type { CanonDossier } from '@/types/canon';
 import type { ArcCompass, Conversation } from '@/types/chat';
 
-type ViewMode = 'arc' | 'cast' | 'relations' | 'director';
+type ViewMode = 'arc' | 'cast' | 'director';
 
 export function CanonEditor({ onClose }: { onClose: () => void }) {
     const { getActiveCharacter, updateCharacter } = useCharacterStore();
@@ -134,7 +132,7 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
                     )}
                     <BookOpen className="w-5 h-5 text-primary shrink-0" />
                     <h2 className="font-bold text-sm sm:text-base truncate">
-                        Canon Codex
+                        Univers canon
                         {work && (
                             <span className="ml-2 text-xs font-normal text-muted-foreground">
                                 · {work} @ {cap}
@@ -148,7 +146,7 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
             </div>
 
             {/* View tabs — always visible (above the sidebar/main split) so mobile is never trapped */}
-            <div className="grid grid-cols-4 border-b border-border/50 shrink-0">
+            <div className="grid grid-cols-3 border-b border-border/50 shrink-0">
                 <SideTab
                     label="Arc"
                     icon={Compass}
@@ -163,15 +161,6 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
                     icon={Users}
                     active={view === 'cast'}
                     onClick={() => setView('cast')}
-                />
-                <SideTab
-                    label="Relations"
-                    icon={Heart}
-                    active={view === 'relations'}
-                    onClick={() => {
-                        setView('relations');
-                        setSelected(null);
-                    }}
                 />
                 <SideTab
                     label="Directeur"
@@ -208,9 +197,7 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
                         <div className="p-3 text-xs text-muted-foreground">
                             {view === 'arc'
                                 ? 'Réglages d’arc, position dans la timeline, et carte des arcs canoniques.'
-                                : view === 'relations'
-                                  ? 'Relations dirigées et asymétriques entre les persos (Confiance / Affection / Respect / Attirance). Mises à jour auto par les beats, éditables.'
-                                  : 'Outils du Directeur : peupler le casting, proposer des scènes vers le prochain beat canon.'}
+                                : 'Outils du Directeur : peupler le casting, proposer des scènes vers la suite du canon.'}
                         </div>
                     )}
                 </div>
@@ -281,11 +268,6 @@ export function CanonEditor({ onClose }: { onClose: () => void }) {
                         ) : (
                             <EmptyCastPane work={work} />
                         ))}
-                    {view === 'relations' && (
-                        <div className="p-5 max-w-3xl">
-                            <RelationshipPanel />
-                        </div>
-                    )}
                     {view === 'director' && (
                         <DirectorPane
                             work={work}
@@ -436,7 +418,7 @@ function CastSidebar({
                         <div className="text-center py-10 px-4">
                             <Users className="w-8 h-8 opacity-20 mx-auto mb-2" />
                             <p className="text-xs text-muted-foreground">Casting vide</p>
-                            <p className="text-[10px] text-muted-foreground/70 mt-1">
+                            <p className="text-[10px] text-muted-foreground mt-1">
                                 Utilise l&apos;onglet Directeur pour peupler le casting.
                             </p>
                         </div>
@@ -556,12 +538,12 @@ function ArcPane({
         <div className="p-5 space-y-5 max-w-3xl">
             <div>
                 <h3 className="text-sm font-semibold flex items-center gap-2">
-                    <Compass className="w-4 h-4 text-primary" /> Arc Compass
+                    <Compass className="w-4 h-4 text-primary" /> Arc de l&apos;histoire
                 </h3>
                 <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                    Active la boussole pour que le GM amène subtilement l&apos;histoire vers le
-                    prochain beat canonique. Les personnages restent plafonnés à la position
-                    actuelle (pas de spoiler).
+                    Le MJ amène subtilement l&apos;histoire vers la prochaine scène importante du
+                    canon. Les personnages restent plafonnés à la position actuelle (pas de
+                    spoiler).
                 </p>
             </div>
 
@@ -573,7 +555,7 @@ function ArcPane({
                     checked={arc?.enabled !== false}
                     onChange={(e) => onUpdateArc({ enabled: e.target.checked })}
                 />
-                Activer l&apos;Arc Compass
+                Suivre l&apos;arc de l&apos;histoire
             </label>
 
             <FormField label="Œuvre">
@@ -588,7 +570,7 @@ function ArcPane({
                 />
             </FormField>
 
-            <FormField label="Prochain beat à amener (subtilement)">
+            <FormField label="Prochaine scène à amener (subtilement)">
                 <Textarea
                     placeholder="ex. La rencontre avec l’examen Chūnin approche…"
                     value={arc?.nextBeat || ''}
@@ -597,7 +579,7 @@ function ArcPane({
                 />
             </FormField>
 
-            <FormField label="Position actuelle (auto-capturée depuis le [timeline] du GM)">
+            <FormField label="Position actuelle (remplie automatiquement par le MJ)">
                 <Input
                     value={arc?.currentPosition || ''}
                     onChange={(e) => onUpdateArc({ currentPosition: e.target.value })}
@@ -617,7 +599,7 @@ function ArcPane({
                             className="gap-2"
                             title={
                                 !useCanonAutoFetch
-                                    ? 'Désactivé dans les paramètres (Canon — Web Auto-Fetch).'
+                                    ? 'Désactivé dans Réglages → Mémoire et scènes (Canon — récupération web).'
                                     : 'Récupère la carte des arcs canoniques depuis le web.'
                             }
                         >
@@ -638,7 +620,7 @@ function ArcPane({
                         </Button>
                     </div>
                 </div>
-                <p className="text-[10px] text-muted-foreground/70">
+                <p className="text-[10px] text-muted-foreground">
                     Format conseillé : un arc par ligne, p. ex. «&nbsp;1. Mon Arc — Résumé
                     court&nbsp;». Tu peux écrire à la main pour un univers personnel ou éditer ce
                     que le web a renvoyé.
@@ -653,7 +635,7 @@ function ArcPane({
                 />
                 {status && <p className="text-xs text-muted-foreground">{status}</p>}
                 {work && !arc?.work && (
-                    <p className="text-[10px] text-muted-foreground/70">
+                    <p className="text-[10px] text-muted-foreground">
                         (œuvre auto-déduite : <span className="font-mono">{work}</span>)
                     </p>
                 )}
@@ -696,7 +678,7 @@ function CastPane({
     const [fetching, setFetching] = useState(false);
     const { useCanonAutoFetch } = useSettingsStore();
     const autoFetchOffTip =
-        'Désactivé : Canon — Web Auto-Fetch est sur Off dans les paramètres. ' +
+        'Désactivé dans Réglages → Mémoire et scènes (Canon — récupération web). ' +
         'Écris la fiche à la main et clique Enregistrer.';
 
     useEffect(() => {
@@ -804,7 +786,7 @@ function CastPane({
                         Récupérer la fiche complète (web)
                     </Button>
                     {!useCanonAutoFetch && (
-                        <p className="text-[10px] text-muted-foreground/70">
+                        <p className="text-[10px] text-muted-foreground">
                             Astuce : tu peux aussi désactiver cette fiche puis cliquer « Nouveau
                             perso » pour écrire la fiche entièrement à la main.
                         </p>
@@ -892,7 +874,7 @@ function EmptyCastPane({ work }: { work: string }) {
         <div className="flex flex-col items-center justify-center h-full p-10 text-center">
             <Users className="w-12 h-12 opacity-20 mb-3" />
             <p className="text-sm text-muted-foreground">Sélectionne un personnage à gauche</p>
-            <p className="text-xs text-muted-foreground/70 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
                 {work
                     ? 'ou crée-en un nouveau, ou peuple le casting depuis l’onglet Directeur.'
                     : 'Renseigne d’abord l’œuvre dans l’onglet Arc.'}
@@ -937,7 +919,7 @@ function DirectorPane({
     const [scenes, setScenes] = useState<string[]>([]);
     const { useCanonAutoFetch } = useSettingsStore();
     const autoFetchOffTip =
-        'Désactivé : Canon — Web Auto-Fetch est sur Off dans les paramètres. ' +
+        'Désactivé dans Réglages → Mémoire et scènes (Canon — récupération web). ' +
         'Active-le ou crée manuellement (onglet Casting → Nouveau perso).';
 
     const handlePopulate = async (mode: 'initial' | 'more') => {
@@ -1110,7 +1092,7 @@ function DirectorPane({
                     </Button>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                    3 scènes arc-aware orientées vers le prochain beat canon
+                    3 scènes qui suivent l&apos;arc, orientées vers la suite du canon
                     {arc?.nextBeat ? ` (« ${arc.nextBeat} »)` : ''}.
                 </p>
                 <div className="mt-3 space-y-2">
@@ -1119,7 +1101,7 @@ function DirectorPane({
                             key={i}
                             onClick={() => onApplyNextBeat(s)}
                             className="w-full text-left text-sm bg-muted/30 hover:bg-muted/60 rounded-lg p-3 transition-colors"
-                            title="Définir comme prochain beat"
+                            title="Définir comme prochaine scène"
                         >
                             {s}
                         </button>

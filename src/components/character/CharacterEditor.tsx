@@ -8,6 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Save, User, FileText, MessageSquare, Tags, Sparkles, Folder } from 'lucide-react';
 import { useCharacterStore } from '@/stores/character-store';
 import { populateCanonRoster } from '@/lib/ai/director';
+import { AvatarPicker } from '@/components/ui/avatar-picker';
+import { CHARACTER_AVATAR } from '@/lib/image-file';
 import { listFolders, resolveFolderName } from '@/lib/character-folders';
 import { isFormDirty } from '@/lib/form-dirty';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -466,19 +468,15 @@ export function CharacterEditor({ isOpen, onClose, character }: CharacterEditorP
                                 />
                             </div>
 
-                            {/* Avatar URL */}
+                            {/* Avatar */}
                             <div className="space-y-2">
-                                <Label htmlFor="avatar" className="text-sm font-medium">
-                                    Avatar URL
-                                </Label>
-                                <Input
-                                    id="avatar"
+                                <Label className="text-sm font-medium">Avatar</Label>
+                                <AvatarPicker
                                     value={formData.avatar}
-                                    onChange={(e) =>
-                                        setFormData((prev) => ({ ...prev, avatar: e.target.value }))
+                                    onChange={(avatar) =>
+                                        setFormData((prev) => ({ ...prev, avatar }))
                                     }
-                                    placeholder="https://example.com/avatar.png"
-                                    className="bg-background/50"
+                                    limits={CHARACTER_AVATAR}
                                 />
                             </div>
                         </div>

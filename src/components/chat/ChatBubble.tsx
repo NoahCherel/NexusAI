@@ -272,7 +272,9 @@ export const ChatBubble = memo(function ChatBubble({
             {/* Avatar */}
             <Avatar className="w-8 h-8 shrink-0 mt-0.5">
                 <AvatarImage src={avatar} alt={name} />
-                <AvatarFallback className={isUser ? 'bg-primary' : 'bg-secondary'}>
+                <AvatarFallback
+                    className={isUser ? 'bg-primary text-primary-foreground' : 'bg-secondary'}
+                >
                     {name?.[0]?.toUpperCase() || (isUser ? 'U' : 'AI')}
                 </AvatarFallback>
             </Avatar>
@@ -410,7 +412,7 @@ export const ChatBubble = memo(function ChatBubble({
                     !isUser &&
                     !isEditing &&
                     (showUsageBadge || usage.requestedFlex || usage.serviceTier === 'flex') && (
-                        <div className="flex items-center gap-3 px-1 text-[10px] text-muted-foreground/60 font-mono">
+                        <div className="flex items-center gap-3 px-1 text-[11px] text-muted-foreground font-mono">
                             {showUsageBadge && (
                                 <span>
                                     {usage.estimated ? '≈ ' : ''}

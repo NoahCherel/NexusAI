@@ -270,7 +270,7 @@ export function ContextPreviewPanel({
                                             </span>
                                         )}
                                     </div>
-                                    <p className="text-[11px] text-muted-foreground/80 italic">
+                                    <p className="text-[11px] text-muted-foreground italic">
                                         {historyWindow.reason}
                                     </p>
                                     {chronicleStats && (
@@ -363,7 +363,7 @@ export function ContextPreviewPanel({
                                                         <span
                                                             className={`text-xs font-mono whitespace-nowrap ${
                                                                 section.countedIn
-                                                                    ? 'text-muted-foreground/50 line-through'
+                                                                    ? 'text-muted-foreground line-through'
                                                                     : 'text-muted-foreground'
                                                             }`}
                                                         >

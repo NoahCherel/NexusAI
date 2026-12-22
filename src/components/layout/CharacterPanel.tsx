@@ -2,7 +2,7 @@
 
 import { startConversation } from '@/lib/start-conversation';
 import { useState, useEffect, useCallback } from 'react';
-import { useCharacterStore } from '@/stores';
+import { useCharacterStore, useSettingsStore } from '@/stores';
 import { CharacterCard } from '@/components/character/CharacterCard';
 import { CharacterFolder } from '@/components/character/CharacterFolder';
 import { CharacterEditor } from '@/components/character/CharacterEditor';
@@ -33,9 +33,16 @@ interface CharacterPanelProps {
     trigger?: React.ReactNode;
     embedded?: boolean;
     onSelected?: (id: string, createNew?: boolean) => void;
+    /** Opens Settings on the API keys, for the first launch. */
+    onAddKey?: () => void;
 }
 
-export function CharacterPanel({ trigger, embedded = false, onSelected }: CharacterPanelProps) {
+export function CharacterPanel({
+    trigger,
+    embedded = false,
+    onSelected,
+    onAddKey,
+}: CharacterPanelProps) {
     const [isOpen, setIsOpen] = useState(embedded);
     const [limit, setLimit] = useState(50);
     const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -43,6 +50,8 @@ export function CharacterPanel({ trigger, embedded = false, onSelected }: Charac
     const Content = embedded ? 'section' : SheetContent;
     const { characters, activeCharacterId, setActiveCharacterId, removeCharacter } =
         useCharacterStore();
+    const isLoadingCharacters = useCharacterStore((s) => s.isLoading);
+    const needsKey = useSettingsStore((s) => s.apiKeys.length === 0);
     const [searchTerm, setSearchTerm] = useState('');
     const [isEditorOpen, setIsEditorOpen] = useState(false);
     const [editingCharacter, setEditingCharacter] = useState<CharacterCardType | null>(null);
@@ -245,12 +254,39 @@ export function CharacterPanel({ trigger, embedded = false, onSelected }: Charac
 
                     <ScrollArea className="character-scroll flex-1 min-h-0 w-full min-w-0">
                         <div className="px-4 pb-6 space-y-2 w-full max-w-full">
-                            {characterGroups.length === 0 ? (
-                                <div className="text-center py-12 px-4">
-                                    <p className="text-muted-foreground text-sm">
-                                        Aucun personnage trouvé
-                                    </p>
+                            {characters.length === 0 && !isLoadingCharacters ? (
+                                <div className="space-y-4 px-2 py-8">
+                                    <div className="space-y-1 text-center">
+                                        <h3 className="text-lg font-semibold">Bienvenue</h3>
+                                        <p className="text-sm text-muted-foreground">
+                                            {needsKey && onAddKey
+                                                ? 'Deux étapes pour commencer à jouer :'
+                                                : 'Il ne manque plus qu’un personnage :'}
+                                        </p>
+                                    </div>
+                                    {needsKey && onAddKey && (
+                                        <Button className="min-h-11 w-full" onClick={onAddKey}>
+                                            1. Ajouter une clé API
+                                        </Button>
+                                    )}
+                                    <CharacterImporter
+                                        trigger={
+                                            <Button
+                                                variant={
+                                                    needsKey && onAddKey ? 'outline' : 'default'
+                                                }
+                                                className="min-h-11 w-full"
+                                            >
+                                                {needsKey && onAddKey ? '2. ' : ''}Importer un
+                                                personnage
+                                            </Button>
+                                        }
+                                    />
                                 </div>
+                            ) : characterGroups.length === 0 ? (
+                                <p className="px-4 py-12 text-center text-sm text-muted-foreground">
+                                    {searchTerm ? 'Aucun résultat' : ''}
+                                </p>
                             ) : (
                                 characterGroups.slice(0, limit).map((group) => (
                                     <div

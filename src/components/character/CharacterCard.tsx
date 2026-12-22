@@ -144,7 +144,7 @@ export function CharacterCard({
                         </h3>
                     </div>
 
-                    <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed opacity-80 break-words overflow-hidden min-w-0">
+                    <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed break-words overflow-hidden min-w-0">
                         {(() => {
                             // Imported cards may carry raw HTML in their description —
                             // display readable text (data stays untouched).
@@ -158,7 +158,7 @@ export function CharacterCard({
                         })()}
                     </p>
                     {lastPlayed && (
-                        <p className="text-[9px] text-muted-foreground/60 mt-0.5 flex items-center gap-1">
+                        <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
                             <Clock className="w-2.5 h-2.5" /> {lastPlayed}
                         </p>
                     )}

@@ -32,6 +32,11 @@ Validation par lot : ajouter `npm run format:write && npm run format:check && np
 - **Canon dans le bloc dynamique :** les dossiers canon ne sont plus dans le préfixe système (le cache ne casse plus quand la distribution change).
 - **Lorebooks :** correspondance lexicale sans modèle (`lexical-match.ts`). Les entrées de la carte sont partagées ; `Conversation.worldEntries` porte celles de la partie, remplies par `extractStoryDevelopments`. Une entrée `source: 'manual'` n'est jamais écrasée.
 - **Mode MJ :** style `unified` de la Troupe. `planNextBeat` prépare en fond `Conversation.gmPlan` après chaque beat ; un plan frais remplace le directeur, sinon le directeur synchrone sert de repli. Un plan n'ajoute que des entrées au roster, jamais de sortie.
+- **Choix du modèle :** toujours passer par `selectModel` (fournisseur et modèle ensemble, 5 récents). `favoriteModels` et `recentModels` sont facultatifs dans les réglages enregistrés. Le panneau « IA » du téléphone (`AiSheet`) et la liste complète partagent `model-list.ts`.
+- **Effort de réflexion :** une seule source, `useReasoningEffort` ; `effortOptions` ne propose que ce que `clampReasoningEffort` enverrait vraiment.
+- **Discussions :** `lastExcerpt` (extrait affiché dans la liste) est écrit par `setConversationExcerpt` sans toucher `updatedAt`. `titleEdited` marque un titre choisi. `removeConversation` bloque toute écriture tardive dans la discussion supprimée.
+- **Défilement :** `nextStick` (`stick-to-bottom.ts`) décide si la liste suit la réponse ; le geste du lecteur passe avant la distance. Toute descente automatique passe par `scrollToBottom`, qui mémorise la position.
+- **Photo de persona :** 128 px et 12 000 caractères au plus (`PERSONA_AVATAR`), car les réglages vivent dans `localStorage` avec 5 copies d'historique.
 - **Appels de fond :** tout appel auxiliaire passe par `backgroundAICall` (`src/lib/ai/background-ai.ts`). Routage : NanoGPT d'abord, puis repli sur OpenRouter. Aucun composant n'appelle un fournisseur directement.
 
 ## Pièges connus

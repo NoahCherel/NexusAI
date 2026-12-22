@@ -194,7 +194,7 @@ export function CharacterImporter({ trigger, onImported, isCollapsed }: Characte
                     <DialogDescription>
                         {mode === 'browse'
                             ? 'Parcourez le catalogue et importez en un clic.'
-                            : 'Collez une URL de carte, ou glissez un fichier Character Card (PNG/JSON).'}
+                            : 'Collez une URL de carte, ou choisissez un fichier Character Card (PNG/JSON).'}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -260,7 +260,7 @@ export function CharacterImporter({ trigger, onImported, isCollapsed }: Characte
                             </div>
                             <p className="text-[11px] text-muted-foreground">
                                 JannyAI (miroir JanitorAI) · Chub.ai / CharacterHub · Pygmalion ·
-                                RisuAI · AICharacterCards — ou glissez un fichier ci-dessous.
+                                RisuAI · AICharacterCards — ou choisissez un fichier ci-dessous.
                             </p>
                         </div>
 
@@ -292,10 +292,10 @@ export function CharacterImporter({ trigger, onImported, isCollapsed }: Characte
                                             <p className="font-medium">
                                                 {isDragActive
                                                     ? 'Déposez le fichier ici'
-                                                    : 'Glissez un fichier ici'}
+                                                    : 'Choisir un fichier'}
                                             </p>
-                                            <p className="text-sm text-muted-foreground mt-1">
-                                                ou cliquez pour parcourir
+                                            <p className="mt-1 text-sm text-muted-foreground max-sm:hidden">
+                                                ou glissez-le ici
                                             </p>
                                         </div>
                                         <p className="text-xs text-muted-foreground">

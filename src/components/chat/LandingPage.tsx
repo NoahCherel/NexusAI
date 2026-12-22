@@ -57,7 +57,7 @@ export function LandingPage({ onImportClick }: { onImportClick?: () => void }) {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ delay: 0.8, duration: 1 }}
-                className="absolute bottom-12 flex flex-wrap justify-center gap-x-8 gap-y-2 px-4 text-sm text-muted-foreground/60"
+                className="absolute bottom-12 flex flex-wrap justify-center gap-x-8 gap-y-2 px-4 text-sm text-muted-foreground"
             >
                 <div className="flex items-center gap-2">
                     <MessageSquare className="w-4 h-4" />

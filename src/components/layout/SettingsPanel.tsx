@@ -301,7 +301,7 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
                         >
                             <div className="max-w-2xl mx-auto space-y-8">
                                 <div>
-                                    <h3 className="font-medium mb-2">Modèles personnalisés</h3>
+                                    <h3 className="font-medium mb-2">Modèle actif</h3>
                                     <ModelSelector />
                                 </div>
                                 {/* Provider Selection */}
@@ -765,9 +765,8 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
                                         <div>
                                             <p className="text-sm">Mode Troupe (scènes)</p>
                                             <p className="text-xs text-muted-foreground mt-0.5">
-                                                Active les scènes multi-personnages. Tours
-                                                classiques, Tours dirigés et Unifiée restent
-                                                sélectionnables par conversation.
+                                                Active les scènes à plusieurs personnages. Le style
+                                                se choisit dans chaque discussion.
                                             </p>
                                         </div>
                                         <Button
@@ -785,7 +784,7 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
                                             <div className="flex items-center justify-between p-3 border rounded-lg bg-card/50">
                                                 <div>
                                                     <p className="text-sm">
-                                                        Intervenants max par beat
+                                                        Intervenants max par scène
                                                     </p>
                                                     <p className="text-xs text-muted-foreground mt-0.5">
                                                         Le directeur peut en sélectionner moins
@@ -839,8 +838,8 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
                                 <div className="space-y-3">
                                     <label className="text-sm font-medium">Canon & narration</label>
                                     <FeatureToggle
-                                        title="Canon Codex"
-                                        description="Interrupteur principal : Arc Compass, casting canon et Directeur. Off ⇒ aucune injection canon/arc dans le prompt."
+                                        title="Univers canon"
+                                        description="Interrupteur principal : arc de l'histoire, casting canon et Directeur. Off ⇒ aucune injection canon/arc dans le prompt."
                                         value={useCanonCodex}
                                         onChange={setUseCanonCodex}
                                     />
@@ -864,7 +863,7 @@ export function SettingsPanel({ open, onOpenChange, initialSection = 'api' }: Se
                                         coupé. */}
                                     <FeatureToggle
                                         title="Analyste de relations"
-                                        description="1 appel de fond par beat : fait évoluer les liens existants (confiance/affection/respect/attirance). Il n'en crée jamais — la création se fait à la main dans le panneau Relations."
+                                        description="1 appel de fond par réponse : fait évoluer les liens existants (confiance/affection/respect/attirance). Il n'en crée jamais — la création se fait à la main dans le panneau Relations."
                                         value={enableRelationshipAnalyst ?? true}
                                         onChange={setEnableRelationshipAnalyst}
                                     />

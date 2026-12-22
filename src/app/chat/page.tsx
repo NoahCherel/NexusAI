@@ -1130,6 +1130,10 @@ export default function ChatPage() {
                 <div className="sm:hidden flex flex-col flex-1 min-h-0 overflow-hidden">
                     <CharacterPanel
                         embedded
+                        onAddKey={() => {
+                            setSettingsSection('api');
+                            setIsSettingsOpen(true);
+                        }}
                         onSelected={(id, createNew) =>
                             void chooseCharacter(id, createNew).catch(() =>
                                 notifyError(
@@ -1255,9 +1259,9 @@ export default function ChatPage() {
 
             <Dialog open={isCanonOpen} onOpenChange={setIsCanonOpen}>
                 <DialogContent className="mobile-editor !max-w-[95vw] !w-[95vw] h-[90vh] p-0 overflow-hidden [&>button]:hidden flex flex-col max-sm:!w-screen max-sm:!max-w-none max-sm:h-dvh max-sm:rounded-none max-sm:border-0 max-sm:top-0 max-sm:left-0 max-sm:translate-x-0 max-sm:translate-y-0">
-                    <DialogTitle className="sr-only">Canon Codex</DialogTitle>
+                    <DialogTitle className="sr-only">Univers canon</DialogTitle>
                     <DialogDescription className="sr-only">
-                        Arc Compass, casting canon et outils du Directeur.
+                        Arc de l&apos;histoire, casting canon et outils du Directeur.
                     </DialogDescription>
                     <CanonEditor onClose={() => setIsCanonOpen(false)} />
                 </DialogContent>

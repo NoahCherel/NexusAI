@@ -657,7 +657,7 @@ export function useChatGeneration({
             updateNotification(
                 id,
                 'error',
-                'Réactivez le mode Troupe pour régénérer ou reprendre ce beat.'
+                'Réactivez le mode Troupe pour régénérer ou reprendre cette scène.'
             );
             return;
         }
