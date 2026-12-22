@@ -51,7 +51,9 @@ function BranchMapContent({ onClose }: { onClose: () => void }) {
     const { map, lastShownId } = useMemo(() => {
         const all = messages.filter((m) => m.conversationId === activeConversationId);
         const path = getActiveBranchPath(all);
-        return { map: buildBranchMap(all, path), lastShownId: path.at(-1)?.id };
+        // System messages are not drawn: the last one drawn is where the reader is.
+        const lastShownId = path.filter((m) => m.role !== 'system').at(-1)?.id;
+        return { map: buildBranchMap(all, path), lastShownId };
     }, [messages, activeConversationId]);
     const rows = useMemo(() => branchRows(map, openKeys), [map, openKeys]);
 
