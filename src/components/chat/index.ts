@@ -7,4 +7,4 @@ export { ModelSelector } from './ModelSelector';
 export { ContextPreviewPanel } from './ContextPreviewPanel';
 export { MemoryPanel } from './MemoryPanel';
 export { LandingPage } from './LandingPage';
-export { TreeVisualization } from './TreeVisualization';
+export { BranchMap } from './BranchMap';

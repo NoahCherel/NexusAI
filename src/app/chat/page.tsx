@@ -35,7 +35,7 @@ import {
     SheetTitle,
     SheetDescription,
 } from '@/components/ui/sheet';
-import { TreeVisualization } from '@/components/chat/TreeVisualization';
+import { BranchMap } from '@/components/chat/BranchMap';
 import { MemoryPanel } from '@/components/chat/MemoryPanel';
 import { CanonEditor } from '@/components/canon/CanonEditor';
 import { LandingPage } from '@/components/chat/LandingPage';
@@ -1253,7 +1253,7 @@ export default function ChatPage() {
                 </DialogContent>
             </Dialog>
 
-            <TreeVisualization isOpen={isTreeOpen} onClose={() => setIsTreeOpen(false)} />
+            <BranchMap isOpen={isTreeOpen} onClose={() => setIsTreeOpen(false)} />
 
             <MemoryPanel isOpen={isMemoryOpen} onClose={() => setIsMemoryOpen(false)} />
 
